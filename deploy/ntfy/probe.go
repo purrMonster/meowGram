@@ -169,5 +169,11 @@ func main() {
 	case <-time.After(5 * time.Second):
 		panic("relay request timeout")
 	}
+	// meowGram's own publisher against this same server.
+	publisher := exec.Command("/ntfy.test", "-test.v", "-test.run=^TestRealNtfy$", "-test.timeout=30s")
+	publisher.Env = append(os.Environ(), "MEOWGRAM_REAL_NTFY_URL="+base, "NTFY_PUBLISHER_TOKEN="+string(token),
+		"NTFY_TOPIC_A="+a, "NTFY_TOPIC_B="+b, "NTFY_PASSWORD_A="+passwords["reader-a"], "NTFY_PASSWORD_B="+passwords["reader-b"])
+	publisher.Stdout, publisher.Stderr = os.Stdout, os.Stderr
+	check("meowGram publisher against real ntfy", publisher.Run() == nil)
 	fmt.Printf("PASS ntfy contract: %d checks; TZ=%s; real binary v2.34.0; no external network\n", count, os.Getenv("TZ"))
 }
