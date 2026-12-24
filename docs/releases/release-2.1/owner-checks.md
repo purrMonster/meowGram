@@ -1,5 +1,8 @@
 # R2.1 owner checks — revised draft
 
+> For v3 use the shorter [rollout](../release-3/rollout.md). It covers O2 to O5, O11 to O14
+> and O16. O6 to O10 and O15 (Firebase, bots) are still open here.
+
 O1 container baseline **PASS** on 2026-10-23; all live checks remain **PLANNED**. Product/process decisions in README/ADRs
 are already APPROVED and must not be asked again. No live changes this session.
 Each check <=15 minutes hands-on; restore/CI may need unattended time. Keep actual

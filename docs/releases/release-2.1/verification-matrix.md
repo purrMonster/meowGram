@@ -1,5 +1,8 @@
 # R2.1 verification matrix — revised planning draft
 
+> Updated 2026-12-24 for v3, which contains R2.1. V12 to V25 passed on the
+> branch as described in each row. V26 and V27 are the owner's.
+
 Owner-reviewed model, 2026-10-23. V01 verified 2026-10-25; V02–V05 verified
 2026-10-26 for management surfaces. Other rows remain
 PLANNED and their names are proposed tests, not existing pass claims. Replace with real names/results at implementation;
@@ -18,20 +21,20 @@ no PLANNED automated row at release readiness. R2 historical results stay separa
 | V09 / 1.4 | TestR21HTTPContract/actual_v2_stored_response_survives_upgrade; TestScopedSendLegacyExactBytesAndLoungeFingerprint; existing idempotency/HTTP expiry, failure and stopped-Hub assertions | B,H,R | PASS UTC/IST 2026-10-28: actual v2.0.0 response/storage bytes and raw-text hash unchanged, one row/key; frozen historical R2 drill5/5 |
 | V10 / 1.4 | TestMemberBotBudgets; TestScopedHTTPConcurrentPublicationAndRevokedReplay; TestLLDAP; TestAPIEndToEnd; TestHTTPContract | B,H,A,D | PASS UTC/IST 2026-10-28 generic / 2026-10-27 dedicated A,D: 6 minutes x20 polls+10 replies, all180 auth-gate calls; real-LDAP denial/retry/route controls separately pass |
 | V11 / 1.4 | TestBotConversationRoutingRevisionRestart; TestBotPrivateDenialNeverFallsBack; existing real-PG bot test; source-channel pending bodies, own-kind filter, revision/dedup/restart and no403 fallback | B | PASS UTC/IST 2026-10-28 for in-repo fixture; pourOver prefix-always handoff resolved by owner; external implementation/pilot O15 remains owner work |
-| V12 / 2.1 | TestConversationSocket: scope-bound ticket/recheck, no URL override, old null default, history/live/presence/notices scoped; malformed structured send no fallback; reconnect/slow eviction | B,A | PLANNED |
-| V13 / 2.1 | TestMemberSocketRemoval: outstanding tickets invalidated, consume/register race, Hub closes all affected sockets including last-human case; queued writers terminate; in-flight allowance documented; no per-frame barrier | B,A | PLANNED |
-| V14 / 2.2 | TestConversationPush: current members minus sender/muted, no-human denied, legacy capability lounge-only, >500 devices, expiry/reassignment, mute/revoke before retry, mixed-sender burst and trailing fairness | B,A | PLANNED |
-| V15 / 3.1 | conversation_cache_test.dart: attributable lounge import/unattributed quarantine, restart-safe migration, private data never in v1, account/server switch, UTC/tie/dedup and retention | C | PLANNED |
-| V16 / 3.1 | conversation_cursor_test.dart: merged versus per-group checkpoints, save before advance, history/live cannot skip gap, revision backfill, storage failure and stale-account callbacks | C | PLANNED |
-| V17 / 3.2 | conversation_ui_test.dart: lounge pinned/activity order, named/start picker/reuse, rename-clear/add/remove/leave/mute, Bot labels, offline/403/drafts, no stale switch results, first-frame/800px/keyboard | C | PLANNED |
-| V18 / 3.2 | conversation_unread_test.dart: server non-self count/read-watermark reconciliation, initial retained history, no replay double count, mute indicator, foreground-only read updates, stale offline badges | C | PLANNED |
-| V19 / 3.3 | member_background_test.dart: scope=member paging, separate merged/per-group secure cursors, own/muted suppression, revision on empty page, logout/server cleanup, no Hive, iOS no-FCM ntfy mode | C | PLANNED |
-| V20 / 4.1–4.2 | TestNtfyContract/Publisher: pinned synthetic server/relay ACL, generic body/no private metadata, TLS/topic/redirect errors, bounded timeout/429/5xx retry, disabled default, mapping revoke/mute | N,B | PLANNED |
-| V21 / 2.2,4.2 | TestProviderIndependence: provider failures cannot block Hub/undo commit, retry reauthorization, no replay push, config completeness and no credential output | B,A,N | PLANNED |
-| V22 / 5.1 | TestV200Privacy: actual old decoder/cache/background fixtures against real binary; lounge/A/B typed matrix, equal-time pages, old/new devices; forbidden canaries ABSENT and allowed messages PRESENT on every path | A,C | PLANNED |
-| V23 / 5.2 | TestR21Rollback: actual v2.0.0 rejects ahead, zero-group safe recovery + forward reapply; refuse one group human/bot message or channel replay row; isolated forced-old-read leak proof | R | PLANNED |
-| V24 / 5.2 | TestR21Restore: verified pre-upgrade dump restore loses post-backup data; old history/send works; unknown/dirty/partial schemas fail closed | R,B | PLANNED |
-| V25 / 5.3 | Full regression, module tidy clean, config/runbook/versions/pinned artifacts; backup→upgrade→lounge→groups procedure and release packaging | B,C,D,A,R,N,F | PLANNED |
+| V12 / 2.1 | TestConversationSocket: scope-bound ticket/recheck, no URL override, old null default, history/live/presence/notices scoped; malformed structured send no fallback; reconnect/slow eviction | B,A | PASS 2026-12-24 UTC/IST, -race |
+| V13 / 2.1 | TestMemberSocketRemoval: outstanding tickets invalidated, consume/register race, Hub closes all affected sockets including last-human case; queued writers terminate; in-flight allowance documented; no per-frame barrier | B,A | PASS 2026-12-24 UTC/IST, -race; in the browser a removed member was cut off in 20 ms |
+| V14 / 2.2 | TestConversationPush: current members minus sender/muted, no-human denied, legacy capability lounge-only, >500 devices, expiry/reassignment, mute/revoke before retry, mixed-sender burst and trailing fairness | B,A | PASS 2026-12-24 UTC/IST, -race |
+| V15 / 3.1 | conversation_cache_test.dart: attributable lounge import/unattributed quarantine, restart-safe migration, private data never in v1, account/server switch, UTC/tie/dedup and retention | C | PASS 2026-12-24 |
+| V16 / 3.1 | conversation_cursor_test.dart: merged versus per-group checkpoints, save before advance, history/live cannot skip gap, revision backfill, storage failure and stale-account callbacks | C | PASS 2026-12-24 |
+| V17 / 3.2 | conversation_ui_test.dart: lounge pinned/activity order, named/start picker/reuse, rename-clear/add/remove/leave/mute, Bot labels, offline/403/drafts, no stale switch results, first-frame/800px/keyboard | C | PASS 2026-12-24, and in Chromium with three people |
+| V18 / 3.2 | conversation_unread_test.dart: server non-self count/read-watermark reconciliation, initial retained history, no replay double count, mute indicator, foreground-only read updates, stale offline badges | C | PASS 2026-12-24 |
+| V19 / 3.3 | member_background_test.dart: scope=member paging, separate merged/per-group secure cursors, own/muted suppression, revision on empty page, logout/server cleanup, no Hive, iOS no-FCM ntfy mode | C | PASS 2026-12-24; ntfy mode for installed iOS apps replaced by the Alerts page, see [alerts contract](../release-3/alerts-contract.md) |
+| V20 / 4.1–4.2 | TestNtfyContract/Publisher: pinned synthetic server/relay ACL, generic body/no private metadata, TLS/topic/redirect errors, bounded timeout/429/5xx retry, disabled default, mapping revoke/mute | N,B | PASS 2026-12-24: 14 checks per timezone on the real pinned ntfy, topics derived instead of mapped |
+| V21 / 2.2,4.2 | TestProviderIndependence: provider failures cannot block Hub/undo commit, retry reauthorization, no replay push, config completeness and no credential output | B,A,N | PASS 2026-12-24 UTC/IST |
+| V22 / 5.1 | TestV200Privacy: actual old decoder/cache/background fixtures against real binary; lounge/A/B typed matrix, equal-time pages, old/new devices; forbidden canaries ABSENT and allowed messages PRESENT on every path | A,C | PASS 2026-12-24 with the real 2.0.0 decoder and the real 2.0.0 web app |
+| V23 / 5.2 | TestR21Rollback: actual v2.0.0 rejects ahead, zero-group safe recovery + forward reapply; refuse one group human/bot message or channel replay row; isolated forced-old-read leak proof | R | PASS 2026-12-24 UTC/IST (verify-rollback, v3 drill) |
+| V24 / 5.2 | TestR21Restore: verified pre-upgrade dump restore loses post-backup data; old history/send works; unknown/dirty/partial schemas fail closed | R,B | PASS 2026-12-24 UTC/IST (verify-rollback) |
+| V25 / 5.3 | Full regression, module tidy clean, config/runbook/versions/pinned artifacts; backup→upgrade→lounge→groups procedure and release packaging | B,C,D,A,R,N,F | Client 165 tests; server suites with -race in both timezones; harnesses pass locally. Directory harness, Android and release packages: see the pull request’s checks |
 | V26 / owner | Protected ntfy topic/relay, physical locked iPhone, no duplicate FCM/local alerts | owner-checks.md | PLANNED |
 | V27 / owner | Firebase restrictions; LLDAP reader/group, proxy Authorization/X-Forwarded-Proto, trusted CIDRs before pilot | owner-checks.md | PLANNED |
 

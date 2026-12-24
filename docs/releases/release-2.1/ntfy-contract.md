@@ -1,5 +1,8 @@
 # UST-2.1.4.1: ntfy protected-topic contract
 
+> Superseded in part on 2026-12-24 by the [v3 alerts contract](../release-3/alerts-contract.md):
+> hosted ntfy.sh, topics derived from a key, no recipients file, token optional.
+
 ## Pinned spike and owner reconciliation
 
 Recommended fixture: released **ntfy v2.34.0** (2026-10-24), image
