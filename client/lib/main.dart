@@ -12,7 +12,7 @@ import 'package:meowgram_client/src/push/fcm_service.dart';
 import 'package:meowgram_client/src/routes/app_router.dart';
 import 'package:meowgram_client/src/services/background_message_service.dart';
 import 'package:meowgram_client/src/services/notification_service.dart';
-import 'package:meowgram_client/src/storage/local_message_repository.dart';
+import 'package:meowgram_client/src/storage/account_store.dart';
 
 /// Startup order (offline-first, AGENTS.md):
 /// 1. Local-only work before the first frame: Hive and the stored session.
@@ -47,8 +47,9 @@ Future<void> main() async {
   }
 
   final authController = AuthController();
-  // Logout clears this device's copy of the conversation and any shown alerts.
-  authController.addLogoutHook(() => HiveLocalMessageRepository().clear());
+  // Logout clears this device's copy of every conversation and any shown alerts.
+  authController.addLogoutHook(AccountStores.clearAll);
+  authController.addLogoutHook(BackgroundMessageService.clearCheckpoint);
   authController.addLogoutHook(() => NotificationService().cancelAll());
   await authController.initialize();
 

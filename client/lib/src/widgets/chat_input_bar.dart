@@ -11,11 +11,19 @@ class ChatInputBar extends StatefulWidget {
   final bool isConnected;
   final VoidCallback? onSendPressed;
 
+  /// Holds the text, for callers that keep drafts. The caller disposes it.
+  final TextEditingController? controller;
+
+  /// Who the message goes to, for the hint.
+  final String place;
+
   const ChatInputBar({
     super.key,
     required this.onSendMessage,
     this.isConnected = true,
     this.onSendPressed,
+    this.controller,
+    this.place = 'the lounge',
   });
 
   @override
@@ -23,13 +31,15 @@ class ChatInputBar extends StatefulWidget {
 }
 
 class _ChatInputBarState extends State<ChatInputBar> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller =
+      widget.controller ?? TextEditingController();
   final FocusNode _focusNode = FocusNode();
   bool _canSend = false;
 
   @override
   void initState() {
     super.initState();
+    _canSend = _controller.text.trim().isNotEmpty;
     _controller.addListener(_onTextChanged);
   }
 
@@ -57,7 +67,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
   @override
   void dispose() {
     _controller.removeListener(_onTextChanged);
-    _controller.dispose();
+    if (widget.controller == null) _controller.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -113,15 +123,15 @@ class _ChatInputBarState extends State<ChatInputBar> {
                         child: TextField(
                           controller: _controller,
                           focusNode: _focusNode,
-                          enabled: widget.isConnected,
                           minLines: 1,
                           maxLines: 4,
                           textInputAction: TextInputAction.send,
                           onSubmitted: (_) => _submit(),
                           decoration: InputDecoration(
                             hintText: widget.isConnected
-                                ? 'Send a meow to the lounge...'
-                                : 'Connecting to WebSocket...',
+                                ? 'Send a meow to ${widget.place}...'
+                                : 'Not connected. Drafts are kept.',
+                            hintMaxLines: 1,
                             hintStyle: TextStyle(
                               fontSize: 14,
                               color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),

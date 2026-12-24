@@ -1,22 +1,31 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
 import 'package:meowgram_client/src/config/app_config.dart';
+import 'package:meowgram_client/src/models/conversation.dart';
+import 'package:meowgram_client/src/screens/conversation_details_screen.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
+import 'package:meowgram_client/src/services/conversations_controller.dart';
+import 'package:meowgram_client/src/storage/local_message_repository.dart';
 import 'package:meowgram_client/src/widgets/chat_input_bar.dart';
 import 'package:meowgram_client/src/widgets/connection_badge.dart';
 import 'package:meowgram_client/src/widgets/message_bubble.dart';
 
-/// The central chat lounge screen integrating [ChatBloc], real-time WebSocket streams,
-/// historical message hydration, offline cache display, and responsive keyboard handling.
+/// One conversation: timeline, message box and connection state.
+///
+/// With [conversations] it also keeps the unsent draft, marks what is on screen
+/// as read, and opens the group's settings. The widget belongs to one [ChatBloc]
+/// and therefore to one conversation.
 class ChatScreen extends StatefulWidget {
   final AuthController authController;
   final ChatWebSocketService? socketService;
   final ChatBloc? chatBloc;
   final bool isDesktop;
-  final String activeRoom;
+  final ConversationsController? conversations;
   final Widget? drawer;
 
   const ChatScreen({
@@ -25,7 +34,7 @@ class ChatScreen extends StatefulWidget {
     this.socketService,
     this.chatBloc,
     this.isDesktop = false,
-    this.activeRoom = 'general-lounge',
+    this.conversations,
     this.drawer,
   });
 
@@ -33,11 +42,22 @@ class ChatScreen extends StatefulWidget {
   State<ChatScreen> createState() => _ChatScreenState();
 }
 
-class _ChatScreenState extends State<ChatScreen> {
+class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   late final ChatWebSocketService _socketService;
   late final ChatBloc _chatBloc;
   final ScrollController _scrollController = ScrollController();
-  int _lastMessageCount = 0;
+  final TextEditingController _draft = TextEditingController();
+  String? _newestShown;
+
+  String? get _channelId => _socketService.channelId;
+
+  Conversation get _conversation {
+    final selected = widget.conversations?.selected;
+    // While switching, the selection may already be the next conversation.
+    return selected != null && selected.channelId == _channelId
+        ? selected
+        : Conversation(channelId: _channelId);
+  }
 
   @override
   void initState() {
@@ -54,10 +74,60 @@ class _ChatScreenState extends State<ChatScreen> {
     _chatBloc.add(
       ChatInitializeRequested(accessToken: widget.authController.accessToken),
     );
+    WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_markRead);
+    _markRead(); // The cache may be shown before the first state change.
+    unawaited(_restoreDraft());
+  }
+
+  Future<void> _restoreDraft() async {
+    final store = widget.conversations?.store;
+    if (store == null) return;
+    final saved = await store.draft(_channelId);
+    if (!mounted) return;
+    if (_draft.text.isEmpty) _draft.text = saved;
+    var last = _draft.text;
+    _draft.addListener(() {
+      if (_draft.text == last) return;
+      last = _draft.text;
+      unawaited(store.saveDraft(_channelId, last).catchError((Object _) {}));
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _markRead();
+  }
+
+  bool get _atBottom =>
+      !_scrollController.hasClients || _scrollController.offset < 80;
+
+  /// Reports the newest message once it is really on screen: the app is in
+  /// front and the timeline is scrolled to the end.
+  void _markRead() {
+    final conversations = widget.conversations;
+    if (conversations == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      if (!mounted ||
+          !_scrollController.hasClients ||
+          !_atBottom ||
+          conversations.selectedGone ||
+          (lifecycle != null && lifecycle != AppLifecycleState.resumed)) {
+        return;
+      }
+      for (final message in _chatBloc.state.messages.reversed) {
+        if (!LocalMessageRepository.isCacheable(message)) continue;
+        unawaited(conversations.markRead(_channelId, message.id!));
+        return;
+      }
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _draft.dispose();
     // Only dispose if created locally and not passed from ResponsiveLayout
     if (widget.chatBloc == null) {
       _chatBloc.close();
@@ -69,21 +139,27 @@ class _ChatScreenState extends State<ChatScreen> {
     super.dispose();
   }
 
-  /// Automatically scrolls the chat timeline to the bottom.
-  void _scrollToBottom({bool animated = true}) {
+  /// The list is reversed, so its end (the newest message) is offset 0.
+  void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_scrollController.hasClients) return;
-      if (animated) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOutCubic,
-        );
-      } else {
-        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-      }
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOutCubic,
+      );
     });
   }
+
+  void _openDetails() => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ConversationDetailsScreen(
+            conversations: widget.conversations!,
+            channelId: _channelId,
+            currentSub: widget.authController.userProfile?.sub,
+          ),
+        ),
+      );
 
   void _sendMessage(String text) {
     _chatBloc.add(ChatSendMessage(text));
@@ -92,6 +168,18 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final conversations = widget.conversations;
+    if (conversations == null) return _buildChat(context);
+    return ListenableBuilder(
+      listenable: conversations,
+      builder: (context, _) => _buildChat(context),
+    );
+  }
+
+  Widget _buildChat(BuildContext context) {
+    final conversation = _conversation;
+    final gone = widget.conversations?.selectedGone ?? false;
+    final elsewhere = widget.conversations?.unreadElsewhere ?? 0;
     final theme = Theme.of(context);
     final profile = widget.authController.userProfile;
     final username = profile?.username ?? 'Whiskers';
@@ -107,15 +195,21 @@ class _ChatScreenState extends State<ChatScreen> {
               ? Padding(
                   padding: const EdgeInsets.all(12.0),
                   child: Icon(
-                    Icons.tag_rounded,
+                    conversation.isLounge
+                        ? Icons.tag_rounded
+                        : Icons.lock_outline_rounded,
                     color: theme.colorScheme.primary,
                   ),
                 )
               : (widget.drawer != null
                   ? Builder(
                       builder: (ctx) => IconButton(
-                        icon: const Icon(Icons.menu_rounded),
-                        tooltip: 'Open Channels',
+                        icon: Badge(
+                          isLabelVisible: elsewhere > 0,
+                          label: Text(elsewhere > 99 ? '99+' : '$elsewhere'),
+                          child: const Icon(Icons.menu_rounded),
+                        ),
+                        tooltip: 'Open chats',
                         onPressed: () => Scaffold.of(ctx).openDrawer(),
                       ),
                     )
@@ -132,14 +226,20 @@ class _ChatScreenState extends State<ChatScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                '# ${widget.activeRoom}',
+                conversation.isLounge
+                    ? '# ${conversation.title(currentSub)}'
+                    : conversation.title(currentSub),
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
-                'User: @$username • sub: $currentSub',
+                conversation.isLounge
+                    ? 'Everyone on this server'
+                    : conversation.memberCount == 1
+                        ? 'Private · 1 member'
+                        : 'Private · ${conversation.memberCount} members',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                   fontSize: 11,
@@ -168,6 +268,14 @@ class _ChatScreenState extends State<ChatScreen> {
                 );
               },
             ),
+            if (widget.conversations?.groupsSupported ?? false)
+              IconButton(
+                icon: const Icon(Icons.info_outline_rounded, size: 20),
+                tooltip: conversation.isLounge
+                    ? 'Lounge settings'
+                    : 'Members and settings',
+                onPressed: gone ? null : _openDetails,
+              ),
             if (!widget.isDesktop && widget.drawer == null)
               IconButton(
                 icon: const Icon(Icons.logout_rounded, size: 20),
@@ -179,7 +287,7 @@ class _ChatScreenState extends State<ChatScreen> {
               ),
           ],
         ),
-        body: SafeArea(
+        body: gone ? _buildGone(theme) : SafeArea(
           top: false,
           bottom: true,
           child: Column(
@@ -227,18 +335,25 @@ class _ChatScreenState extends State<ChatScreen> {
               Expanded(
                 child: BlocConsumer<ChatBloc, ChatState>(
                   listener: (context, state) {
-                    // Auto-scroll on new message arrivals or initial hydration burst
-                    if (state.messages.length > _lastMessageCount) {
+                    if (state.messages.isEmpty) return;
+                    final newest = state.messages.last;
+                    if (newest.id == _newestShown) return;
+                    _newestShown = newest.id;
+                    // Don't pull someone away from older messages.
+                    if (_atBottom || newest.isFromSelf(currentSub)) {
                       _scrollToBottom();
-                      _lastMessageCount = state.messages.length;
                     }
+                    _markRead();
                   },
                   builder: (context, state) {
                     final messages = state.messages;
 
+                    if (messages.isEmpty && !state.isCacheChecked) {
+                      return const SizedBox.shrink();
+                    }
                     if (messages.isEmpty) {
                       return Center(
-                        child: Padding(
+                        child: SingleChildScrollView(
                           padding: const EdgeInsets.all(32.0),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -251,14 +366,16 @@ class _ChatScreenState extends State<ChatScreen> {
                               ),
                               const SizedBox(height: 16),
                               Text(
-                                'Lounge Connected',
+                                'No messages yet',
                                 style: theme.textTheme.titleMedium?.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                'Logged in as @$username ($currentSub).\nNo messages yet. Send the first meow!',
+                                conversation.isLounge
+                                    ? 'Everyone on this server can read the lounge.\nSend the first meow!'
+                                    : 'Only members can read this group.\nSend the first meow!',
                                 textAlign: TextAlign.center,
                                 style: theme.textTheme.bodyMedium?.copyWith(
                                   color: theme.colorScheme.onSurfaceVariant,
@@ -292,13 +409,14 @@ class _ChatScreenState extends State<ChatScreen> {
 
                     return ListView.builder(
                       controller: _scrollController,
+                      reverse: true,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8.0,
                         vertical: 12.0,
                       ),
                       itemCount: messages.length,
                       itemBuilder: (context, index) {
-                        final msg = messages[index];
+                        final msg = messages[messages.length - 1 - index];
                         return MessageBubble(
                           message: msg,
                           currentSub: currentSub,
@@ -349,11 +467,56 @@ class _ChatScreenState extends State<ChatScreen> {
                     isConnected: state.isConnected,
                     onSendMessage: _sendMessage,
                     onSendPressed: _scrollToBottom,
+                    controller: _draft,
+                    place: conversation.isLounge
+                        ? 'the lounge'
+                        : conversation.title(currentSub),
                   );
                 },
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Shown when the server no longer lets this person read the group. Its
+  /// messages are gone from the device; text they hadn't sent is not.
+  Widget _buildGone(ThemeData theme) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          children: [
+            Icon(
+              Icons.lock_outline_rounded,
+              size: 56,
+              color: theme.colorScheme.outline,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'You’re no longer in this group',
+              style: theme.textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Its messages were removed from this device.',
+              textAlign: TextAlign.center,
+            ),
+            if (_draft.text.isNotEmpty) ...[
+              const SizedBox(height: 24),
+              Text('You hadn’t sent this:', style: theme.textTheme.labelLarge),
+              const SizedBox(height: 8),
+              SelectableText(_draft.text, textAlign: TextAlign.center),
+            ],
+            const SizedBox(height: 24),
+            FilledButton(
+              onPressed: () => widget.conversations!.select(null),
+              child: const Text('Go to the lounge'),
+            ),
+          ],
         ),
       ),
     );

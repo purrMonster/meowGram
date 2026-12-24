@@ -24,6 +24,11 @@ class ConnectionBadge extends StatelessWidget {
           'Connection Error',
           Icons.error_outline_rounded,
         ),
+      SocketStatus.forbidden => (
+          Colors.grey.shade600,
+          'No access',
+          Icons.block_rounded,
+        ),
       SocketStatus.disconnected => (
           Colors.grey.shade600,
           'Disconnected',
@@ -43,13 +48,17 @@ class ConnectionBadge extends StatelessWidget {
         children: [
           Icon(icon, size: 14, color: color),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.2,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.2,
+              ),
             ),
           ),
         ],

@@ -22,6 +22,9 @@ type ClientConfigResponse struct {
 	SyncPath        string `json:"sync_path"`
 	PushDevicesPath string `json:"push_devices_path"`
 	HealthPath      string `json:"health_path"`
+	// Absent before 2.1; clients then assume the default paths.
+	ConversationsPath string `json:"conversations_path"`
+	PrincipalsPath    string `json:"principals_path"`
 }
 
 // ClientConfigHandler serves the server's sign-in and endpoint settings, so the
@@ -35,6 +38,9 @@ func ClientConfigHandler(cfg *config.Config) http.HandlerFunc {
 		SyncPath:        cfg.SyncEndpoint,
 		PushDevicesPath: cfg.PushDeviceEndpoint,
 		HealthPath:      cfg.HealthEndpoint,
+
+		ConversationsPath: cfg.ConversationsEndpoint,
+		PrincipalsPath:    cfg.PrincipalsEndpoint,
 	})
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

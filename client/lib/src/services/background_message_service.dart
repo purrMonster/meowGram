@@ -10,14 +10,18 @@ import 'package:meowgram_client/src/config/app_config.dart';
 import 'package:meowgram_client/src/config/server_config_controller.dart';
 import 'package:meowgram_client/src/config/server_profile.dart';
 import 'package:meowgram_client/src/models/chat_message.dart';
+import 'package:meowgram_client/src/models/conversation.dart';
+import 'package:meowgram_client/src/services/conversation_api.dart';
 import 'package:meowgram_client/src/services/notification_service.dart';
 import 'package:meowgram_client/src/services/sync_service.dart';
+import 'package:meowgram_client/src/storage/account_store.dart';
 
 const String kBackgroundMessageSyncTask = 'com.purrbrews.meowgram.syncMessages';
 const String kBackgroundSyncUniqueName = 'meowgram-sync-periodic';
 const String _kCursorKey = 'meowgram_bg_sync_cursor';
 
-/// Periodic background check for new lounge messages (opt-in, Android only).
+/// Periodic background check for new messages in every conversation this person
+/// can read (opt-in, Android only).
 ///
 /// Enable with `--dart-define=ENABLE_BACKGROUND_SYNC=true`. Off by default:
 /// FCM pushes are the primary notification path.
@@ -25,8 +29,9 @@ const String _kCursorKey = 'meowgram_bg_sync_cursor';
 /// Safety rules for the background isolate:
 /// - It never opens the Hive message cache (Hive is not multi-isolate safe; the
 ///   UI isolate owns it). The app's catch-up sync fills the cache on next launch.
-/// - It keeps its own cursor in secure storage and only shows a notification
-///   ("N new messages") for messages from other people.
+/// - It keeps its own cursor in secure storage, one for all conversations
+///   together (`scope=member`), tied to the account and server.
+/// - It only alerts for unread messages from others in unmuted conversations.
 /// - It does not refresh tokens; with an expired token it simply skips the run.
 ///
 /// iOS is not supported: it would need BGTaskScheduler identifiers in Info.plist
@@ -53,6 +58,10 @@ class BackgroundMessageService {
       await Workmanager().cancelByUniqueName(kBackgroundSyncUniqueName);
     }
   }
+
+  /// Sign-out: the next account starts from its own first check.
+  static Future<void> clearCheckpoint({FlutterSecureStorage? storage}) =>
+      (storage ?? const FlutterSecureStorage()).delete(key: _kCursorKey);
 }
 
 @pragma('vm:entry-point')
@@ -86,38 +95,43 @@ Future<void> runBackgroundCheck({
   await ServerConfigController(store: ServerProfileStore(storage: storage))
       .loadCached();
   if (AppConfig.needsServerSetup) return;
-  final cursorRaw = await storage.read(key: _kCursorKey);
-  DateTime? cursor;
-  String? cursorId;
-  if (cursorRaw != null) {
-    try {
-      final decoded = jsonDecode(cursorRaw);
-      if (decoded is Map) {
-        cursor = DateTime.tryParse(decoded['created_at']?.toString() ?? '');
-        cursorId = decoded['id']?.toString();
-      }
-    } catch (_) {
-      // Existing installs stored the cursor as an ISO timestamp only.
-      cursor = DateTime.tryParse(cursorRaw);
-    }
-  }
-  if (cursor == null) {
-    // First run: start watching from now.
-    await storage.write(
-      key: _kCursorKey,
-      value: DateTime.now().toUtc().toIso8601String(),
-    );
+
+  final mySub = UserProfile.fromTokens(
+    accessToken: tokens.accessToken,
+    idToken: tokens.idToken,
+  ).sub;
+  final scope = AccountScope.current(mySub).id;
+  var state = _Checkpoint.parse(await storage.read(key: _kCursorKey), scope);
+  if (state == null) {
+    // First run for this account and server: start watching from now.
+    state = _Checkpoint(scope, DateTime.now().toUtc(), '', null);
+    await storage.write(key: _kCursorKey, value: state.encode());
     return;
   }
 
   final client = httpClient ?? http.Client();
+  final api = ConversationApi(
+    tokenProvider: () => tokens.accessToken,
+    client: client,
+  );
   try {
+    // Read first: without it there is no telling what is muted, so nothing is
+    // fetched or skipped until it works.
+    Map<String?, Conversation>? conversations;
+    try {
+      conversations = {for (final c in await api.list()) c.channelId: c};
+    } on ConversationException catch (e) {
+      // Before 2.1 there is only the lounge, and no mute.
+      if (!e.isUnsupported) return;
+    }
+
     final messages = <ChatMessage>[];
     while (true) {
       final uri = Uri.parse(AppConfig.syncUrl()).replace(
         queryParameters: {
-          'after': cursor!.toUtc().toIso8601String(),
-          if (cursorId != null && cursorId.isNotEmpty) 'after_id': cursorId,
+          'after': state!.createdAt.toUtc().toIso8601String(),
+          if (state.id.isNotEmpty) 'after_id': state.id,
+          if (conversations != null) 'scope': 'member',
         },
       );
       final response = await client
@@ -130,51 +144,101 @@ Future<void> runBackgroundCheck({
           )
           .timeout(SyncService.requestTimeout);
       if (response.statusCode != 200) {
-        debugPrint('Background sync skipped: HTTP ${response.statusCode}');
-        return;
+        debugPrint('Background sync stopped: HTTP ${response.statusCode}');
+        break;
       }
 
-      final batch = SyncService.parseMessages(jsonDecode(response.body));
-      if (batch.isEmpty) break;
-      messages.addAll(batch);
-      cursor = batch.last.createdAt;
-      cursorId = batch.last.id;
-      await storage.write(
-        key: _kCursorKey,
-        value: jsonEncode({
-          'created_at': cursor.toUtc().toIso8601String(),
-          'id': cursorId,
-        }),
+      final batch = SyncService.parseMessages(
+        jsonDecode(utf8.decode(response.bodyBytes)),
       );
+      messages.addAll(batch);
+      // A new membership revision means older history became readable or
+      // unreadable. Either way it was said before this check, so it is not
+      // news: this worker keeps its position instead of replaying it. (The app
+      // itself fetches a new group's history when it opens.)
+      final revision = response.headers['x-membership-version'];
+      if (batch.isNotEmpty || revision != state.revision) {
+        state = _Checkpoint(
+          scope,
+          batch.isEmpty ? state.createdAt : batch.last.createdAt,
+          batch.isEmpty ? state.id : batch.last.id ?? '',
+          revision,
+        );
+        await storage.write(key: _kCursorKey, value: state.encode());
+      }
       if (batch.length < SyncService.pageSize) break;
     }
 
-    if (messages.isEmpty) return;
-
-    final mySub = UserProfile.fromTokens(
-      accessToken: tokens.accessToken,
-      idToken: tokens.idToken,
-    ).sub;
-    final fromOthers = messages.where((m) => !m.isFromSelf(mySub)).toList();
-    if (fromOthers.isEmpty) return;
+    final news = messages.where((m) {
+      if (m.isFromSelf(mySub)) return false;
+      if (conversations == null) return true;
+      final conversation = conversations[m.channelId];
+      // Not listed: left since. Nothing unread: already seen on some device.
+      return conversation != null &&
+          !conversation.muted &&
+          conversation.unreadCount > 0;
+    }).toList();
+    if (news.isEmpty) return;
 
     if (notify != null) {
-      await notify(fromOthers.length, fromOthers.last);
+      await notify(news.length, news.last);
+      return;
+    }
+    final notifications = NotificationService()..appInForeground = false;
+    final latest = news.last;
+    if (news.length > 1) {
+      await notifications.showSummary(news.length, latest);
     } else {
-      final notifications = NotificationService()..appInForeground = false;
-      final latest = fromOthers.last;
       await notifications.showMessageNotification(
-        fromOthers.length == 1
-            ? latest
-            : ChatMessage(
-                id: latest.id,
-                username: latest.username,
-                textContent: '${fromOthers.length} new messages',
-                createdAt: latest.createdAt,
-              ),
+        latest,
+        place: latest.channelId == null
+            ? 'the lounge'
+            : conversations![latest.channelId]!.title(mySub),
       );
     }
   } finally {
     if (httpClient == null) client.close();
   }
+}
+
+/// How far the background check has looked, for one account on one server.
+class _Checkpoint {
+  final String scope;
+  final DateTime createdAt;
+  final String id;
+
+  /// The server's membership revision (`X-Membership-Version`) at that point.
+  final String? revision;
+
+  const _Checkpoint(this.scope, this.createdAt, this.id, this.revision);
+
+  /// Null when there is none, or when it belongs to another account or server.
+  static _Checkpoint? parse(String? raw, String scope) {
+    if (raw == null) return null;
+    Object? json;
+    try {
+      json = jsonDecode(raw);
+    } on FormatException {
+      json = {'created_at': raw}; // The oldest installs stored only the time.
+    }
+    if (json is! Map) return null;
+    // Versions before 2.1 stored no scope, and kept one across sign-outs.
+    final stored = json['scope'];
+    if (stored != null && stored != scope) return null;
+    final at = DateTime.tryParse(json['created_at']?.toString() ?? '');
+    if (at == null) return null;
+    return _Checkpoint(
+      scope,
+      at,
+      json['id']?.toString() ?? '',
+      json['revision']?.toString(),
+    );
+  }
+
+  String encode() => jsonEncode({
+        'scope': scope,
+        'created_at': createdAt.toUtc().toIso8601String(),
+        'id': id,
+        if (revision != null) 'revision': revision,
+      });
 }

@@ -2,15 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
+import 'package:meowgram_client/src/models/conversation.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/widgets/connection_badge.dart';
 import 'package:meowgram_client/src/widgets/meowgram_logo.dart';
 
-/// Desktop & Tablet sidebar displaying chat rooms, active members, and user profile status.
+/// Desktop & Tablet sidebar displaying conversations, who is online, and user profile status.
 class Sidebar extends StatelessWidget {
   final AuthController authController;
-  final String selectedRoom;
-  final ValueChanged<String>? onRoomSelected;
+  final List<Conversation> conversations;
+  final String? selectedChannel;
+  final ValueChanged<String?>? onSelected;
+
+  /// Null hides the button (the server has no groups).
+  final VoidCallback? onNewChat;
+
+  /// The list and badges are from before the connection was lost.
+  final bool isStale;
   final VoidCallback? onLogoutPressed;
   final List<UserPresence>? activeUsers;
   final bool? isPresenceLoading;
@@ -18,18 +26,15 @@ class Sidebar extends StatelessWidget {
   const Sidebar({
     super.key,
     required this.authController,
-    this.selectedRoom = 'general-lounge',
-    this.onRoomSelected,
+    this.conversations = const [Conversation()],
+    this.selectedChannel,
+    this.onSelected,
+    this.onNewChat,
+    this.isStale = false,
     this.onLogoutPressed,
     this.activeUsers,
     this.isPresenceLoading,
   });
-
-  // The backend has a single lounge. Rooms (and real unread counts) arrive with
-  // multi-room support; until then, don't show mock rooms or fake badges.
-  static const List<Map<String, dynamic>> _rooms = [
-    {'id': 'general-lounge', 'name': 'general-lounge', 'icon': Icons.pets_rounded, 'unread': 0},
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -87,7 +92,7 @@ class Sidebar extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'Lounge Rooms',
+                        'Lounge and groups',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                           fontSize: 11,
@@ -96,7 +101,11 @@ class Sidebar extends StatelessWidget {
                     ],
                   ),
                 ),
-                ConnectionBadge(status: chatState?.status ?? SocketStatus.disconnected),
+                Flexible(
+                  child: ConnectionBadge(
+                    status: chatState?.status ?? SocketStatus.disconnected,
+                  ),
+                ),
               ],
             ),
           ),
@@ -107,24 +116,45 @@ class Sidebar extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 8.0),
               children: [
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
-                  child: Text(
-                    'CHANNELS',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                      letterSpacing: 1.0,
-                    ),
+                  padding: const EdgeInsets.only(left: 16.0, right: 8.0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'CHATS',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
+                            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                            letterSpacing: 1.0,
+                          ),
+                        ),
+                      ),
+                      if (onNewChat != null)
+                        IconButton(
+                          icon: const Icon(Icons.add_rounded, size: 20),
+                          tooltip: 'New chat',
+                          onPressed: onNewChat,
+                        ),
+                    ],
                   ),
                 ),
-                for (final room in _rooms)
-                  _buildRoomTile(
-                    context: context,
-                    id: room['id'] as String,
-                    name: room['name'] as String,
-                    icon: room['icon'] as IconData,
-                    unread: room['unread'] as int,
-                    isSelected: selectedRoom == room['id'],
+                if (isStale)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                    child: Text(
+                      'Offline. These badges may be old.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                for (final conversation in conversations)
+                  ConversationTile(
+                    conversation: conversation,
+                    mySub: sub,
+                    isSelected: conversation.channelId == selectedChannel,
+                    onTap: () => onSelected?.call(conversation.channelId),
                   ),
 
                 const SizedBox(height: 16),
@@ -137,7 +167,7 @@ class Sidebar extends StatelessWidget {
                     children: [
                       Flexible(
                         child: Text(
-                          'LOUNGE MEMBERS',
+                          selectedChannel == null ? 'IN THE LOUNGE' : 'IN THIS GROUP NOW',
                           style: theme.textTheme.labelSmall?.copyWith(
                             fontWeight: FontWeight.bold,
                             color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
@@ -178,7 +208,7 @@ class Sidebar extends StatelessWidget {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Connecting to lounge...',
+                            'Connecting...',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                               fontSize: 11,
@@ -208,7 +238,7 @@ class Sidebar extends StatelessWidget {
                       name: user.username,
                       statusText: user.sub == sub
                           ? 'You (Purring)'
-                          : (user.isOnline ? 'Online in lounge' : 'Away'),
+                          : (user.isOnline ? 'Online' : 'Away'),
                       isOnline: user.isOnline,
                     ),
               ],
@@ -277,63 +307,6 @@ class Sidebar extends StatelessWidget {
     );
   }
 
-  Widget _buildRoomTile({
-    required BuildContext context,
-    required String id,
-    required String name,
-    required IconData icon,
-    required int unread,
-    required bool isSelected,
-  }) {
-    final theme = Theme.of(context);
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 2.0),
-      child: Material(
-        color: Colors.transparent,
-        child: ListTile(
-          dense: true,
-          selected: isSelected,
-          selectedTileColor: theme.colorScheme.primaryContainer.withValues(alpha: 0.5),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10.0),
-          ),
-          leading: Icon(
-            icon,
-            size: 18,
-            color: isSelected ? theme.colorScheme.primary : theme.colorScheme.onSurfaceVariant,
-          ),
-          title: Text(
-            '# $name',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-              color: isSelected ? theme.colorScheme.primary : theme.colorScheme.onSurface,
-            ),
-          ),
-          trailing: unread > 0
-              ? Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '$unread',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: theme.colorScheme.onPrimary,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                )
-              : null,
-          onTap: () => onRoomSelected?.call(id),
-        ),
-      ),
-    );
-  }
-
   Widget _buildUserTile({
     required BuildContext context,
     required String name,
@@ -395,6 +368,100 @@ class Sidebar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One conversation in the list: name, mute state and unread count.
+class ConversationTile extends StatelessWidget {
+  final Conversation conversation;
+  final String? mySub;
+  final bool isSelected;
+  final VoidCallback? onTap;
+
+  const ConversationTile({
+    super.key,
+    required this.conversation,
+    this.mySub,
+    this.isSelected = false,
+    this.onTap,
+  });
+
+  IconData get _icon {
+    if (conversation.isLounge) return Icons.pets_rounded;
+    if (conversation.memberCount > 2) return Icons.group_rounded;
+    final withBot = conversation.members.any((m) => m.isBot);
+    return withBot ? Icons.smart_toy_outlined : Icons.person_rounded;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final title = conversation.title(mySub);
+    final unread = conversation.unreadCount;
+    final foreground = isSelected ? colors.primary : colors.onSurface;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 2.0),
+      child: Material(
+        color: Colors.transparent,
+        child: ListTile(
+          dense: true,
+          selected: isSelected,
+          selectedTileColor: colors.primaryContainer.withValues(alpha: 0.5),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10.0),
+          ),
+          leading: Icon(
+            _icon,
+            size: 18,
+            color: isSelected ? colors.primary : colors.onSurfaceVariant,
+          ),
+          title: Text(
+            conversation.isLounge ? '# $title' : title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: isSelected || unread > 0
+                  ? FontWeight.bold
+                  : FontWeight.w500,
+              color: foreground,
+            ),
+          ),
+          trailing: conversation.muted || unread > 0
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (conversation.muted)
+                      Icon(
+                        Icons.notifications_off_outlined,
+                        size: 16,
+                        color: colors.onSurfaceVariant,
+                        semanticLabel: 'Muted',
+                      ),
+                    if (unread > 0) ...[
+                      const SizedBox(width: 6),
+                      // A muted conversation still counts, but quietly.
+                      Badge(
+                        label: Text(
+                          unread > 99 ? '99+' : '$unread',
+                          semanticsLabel: '$unread unread',
+                        ),
+                        backgroundColor: conversation.muted
+                            ? colors.outline
+                            : colors.primary,
+                        textColor: conversation.muted
+                            ? colors.surface
+                            : colors.onPrimary,
+                      ),
+                    ],
+                  ],
+                )
+              : null,
+          onTap: onTap,
+        ),
       ),
     );
   }

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/services/sync_service.dart';
+import 'package:meowgram_client/src/storage/account_store.dart';
 import 'package:meowgram_client/src/storage/local_message_repository.dart';
 
 void main() {
@@ -11,14 +12,11 @@ void main() {
     '429 retries the same UUID page and preserves the completed page',
     () async {
       final socket = ChatWebSocketService();
-      final repo = MemoryLocalMessageRepository();
+      final repo = AccountStore.memory().messages(null);
       final at = DateTime.utc(2026, 1, 1);
-      await repo.saveMessage(
-        ChatMessage(
-          id: '00000000-0000-0000-0000-000000000000',
-          createdAt: at,
-          textContent: 'seed',
-        ),
+      await repo.savePage(
+        const [],
+        SyncCursor(at, '00000000-0000-0000-0000-000000000000'),
       );
       final cursors = <String?>[];
       final sync = SyncService(
@@ -53,7 +51,7 @@ void main() {
         socket.dispose();
       });
       final messages = await sync.sync();
-      expect(messages.length, 500);
+      expect(messages!.length, 500);
       expect(cursors.length, 3);
       expect(cursors[1], '00000000-0000-0000-0000-000000000500');
       expect(cursors[2], cursors[1]);

@@ -59,6 +59,10 @@ class ChatMessage {
   final String type;
   final List<UserPresence> users;
 
+  /// The group this message belongs to; null is the lounge (and what every
+  /// server before 2.1 sends).
+  final String? channelId;
+
   const ChatMessage({
     this.id,
     this.senderId,
@@ -68,7 +72,14 @@ class ChatMessage {
     required this.createdAt,
     this.type = 'chat',
     this.users = const [],
+    this.channelId,
   });
+
+  /// Timeline order: server time, then id for messages in the same instant.
+  static int compare(ChatMessage a, ChatMessage b) {
+    final byTime = a.createdAt.compareTo(b.createdAt);
+    return byTime != 0 ? byTime : (a.id ?? '').compareTo(b.id ?? '');
+  }
 
   /// Backwards-compatibility getter for legacy ChatMessage callers.
   String get text => textContent;
@@ -125,6 +136,7 @@ class ChatMessage {
       type: (json['type'] as String?) ?? 'chat',
       createdAt: parsedDate,
       users: usersList,
+      channelId: json['channel_id'] as String?,
     );
   }
 
@@ -138,6 +150,7 @@ class ChatMessage {
       'text_content': textContent,
       'type': type,
       'created_at': createdAt.toUtc().toIso8601String(),
+      if (channelId != null) 'channel_id': channelId,
       if (users.isNotEmpty) 'users': users.map((u) => u.toJson()).toList(),
     };
   }
@@ -152,6 +165,7 @@ class ChatMessage {
           senderKind == other.senderKind &&
           textContent == other.textContent &&
           createdAt == other.createdAt &&
+          channelId == other.channelId &&
           type == other.type;
 
   @override
@@ -161,5 +175,6 @@ class ChatMessage {
       senderKind.hashCode ^
       textContent.hashCode ^
       createdAt.hashCode ^
+      channelId.hashCode ^
       type.hashCode;
 }

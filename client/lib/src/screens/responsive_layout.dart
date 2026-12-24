@@ -1,38 +1,42 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
 import 'package:meowgram_client/src/screens/chat_screen.dart';
+import 'package:meowgram_client/src/screens/new_chat_screen.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
-import 'package:meowgram_client/src/storage/local_message_repository.dart';
+import 'package:meowgram_client/src/services/conversations_controller.dart';
+import 'package:meowgram_client/src/services/notification_service.dart';
+import 'package:meowgram_client/src/storage/account_store.dart';
 import 'package:meowgram_client/src/widgets/sidebar.dart';
+
+/// Creates the connection for one conversation. Injectable for tests.
+typedef SocketFactory = ChatWebSocketService Function(String? channelId);
 
 /// Responsive wrapper orchestrating the dual-pane desktop layout and single-pane mobile layout.
 ///
-/// Responsive Breakpoint Architecture:
 /// - Threshold: 800.0 logical pixels.
-/// - Desktop / Tablet (>= 800px): Renders a persistent dual-pane layout with the [Sidebar]
-///   on the left (270px width) containing channels and active members, and the main [ChatScreen]
-///   expanded on the right.
-/// - Mobile (< 800px): Renders a streamlined single-pane layout preserving push/pop navigation,
-///   with the [Sidebar] accessible as a modal drawer.
-/// - State Persistence: A single [ChatBloc] instance is scoped to [ResponsiveLayout],
-///   ensuring the timeline, WebSocket connection, and offline cache remain intact when
-///   the user resizes their browser window or rotates their tablet device.
+/// - Desktop / Tablet (>= 800px): the [Sidebar] with conversations and who is
+///   online on the left, and the selected [ChatScreen] on the right.
+/// - Mobile (< 800px): the [ChatScreen], with the [Sidebar] as a modal drawer.
+///
+/// Owns the [ConversationsController] and one [ChatBloc] with its socket for the
+/// selected conversation. Both survive resizing and rotation; selecting another
+/// conversation replaces the bloc and socket.
 class ResponsiveLayout extends StatefulWidget {
   final AuthController authController;
-  final ChatWebSocketService? socketService;
-  final ChatBloc? chatBloc;
-  final LocalMessageRepository? localRepo;
+  final ConversationsController? conversations;
+  final SocketFactory? socketFactory;
 
   static const double desktopBreakpoint = 800.0;
 
   const ResponsiveLayout({
     super.key,
     required this.authController,
-    this.socketService,
-    this.chatBloc,
-    this.localRepo,
+    this.conversations,
+    this.socketFactory,
   });
 
   @override
@@ -41,72 +45,163 @@ class ResponsiveLayout extends StatefulWidget {
 
 class _ResponsiveLayoutState extends State<ResponsiveLayout>
     with WidgetsBindingObserver {
-  late final ChatWebSocketService _socketService;
-  late final ChatBloc _chatBloc;
-  String _selectedRoom = 'general-lounge';
+  late final ConversationsController _conversations;
+  late ChatWebSocketService _socketService;
+  late ChatBloc _chatBloc;
+  StreamSubscription<ChatState>? _blocSub;
+  Timer? _accessRetry;
+  String? _lastToken;
+
+  String? get _mySub => widget.authController.userProfile?.sub;
 
   @override
   void initState() {
     super.initState();
-    _socketService = widget.socketService ?? ChatWebSocketService();
-    _chatBloc = widget.chatBloc ??
-        ChatBloc(
-          socketService: _socketService,
-          localRepo: widget.localRepo,
-          tokenProvider: () => widget.authController.accessToken,
-          currentSubProvider: () => widget.authController.userProfile?.sub,
+    final auth = widget.authController;
+    _conversations = widget.conversations ??
+        ConversationsController(
+          store: AccountStores.open(
+            AccountScope.current(_mySub ?? 'anonymous'),
+            ownsLegacyCache: auth.sessionRestored,
+          ),
+          tokenProvider: () => auth.accessToken,
         );
+    _openChat();
+    _conversations.addListener(_onConversationsChanged);
+    unawaited(_conversations.start());
 
-    // Initial launch: loads local cache instantly, then connects live WebSocket in background
+    WidgetsBinding.instance.addObserver(this);
+    auth.addListener(_onAuthChanged);
+    _lastToken = auth.accessToken;
+  }
+
+  /// Shows the selected conversation from the cache, then connects it.
+  void _openChat() {
+    final channelId = _conversations.selected.channelId;
+    _socketService = widget.socketFactory?.call(channelId) ??
+        ChatWebSocketService(channelId: channelId);
+    _chatBloc = ChatBloc(
+      socketService: _socketService,
+      localRepo: _conversations.store.messages(channelId),
+      syncService: _conversations.syncFor(channelId, socket: _socketService),
+      tokenProvider: () => widget.authController.accessToken,
+      currentSubProvider: () => _mySub,
+      notifier: (message) async {
+        final conversation = _conversations.selected;
+        if (conversation.channelId != channelId || conversation.muted) return;
+        await NotificationService().showMessageNotification(
+          message,
+          place: conversation.isLounge
+              ? 'the lounge'
+              : conversation.title(_mySub),
+        );
+      },
+    );
+    _blocSub = _chatBloc.stream.listen((state) {
+      // Settles whether the group is gone; see _onConversationsChanged.
+      if (state.isForbidden) unawaited(_conversations.refresh());
+    });
     _chatBloc.add(
       ChatInitializeRequested(accessToken: widget.authController.accessToken),
     );
-
-    WidgetsBinding.instance.addObserver(this);
-    widget.authController.addListener(_onAuthChanged);
-    _lastToken = widget.authController.accessToken;
   }
 
-  String? _lastToken;
+  void _closeChat() {
+    _accessRetry?.cancel();
+    _accessRetry = null;
+    unawaited(_blocSub?.cancel());
+    unawaited(_chatBloc.close());
+    _socketService.dispose();
+  }
+
+  void _onConversationsChanged() {
+    if (_conversations.selected.channelId != _socketService.channelId) {
+      setState(() {
+        _closeChat();
+        _openChat();
+      });
+    } else if (_conversations.selectedGone) {
+      _chatBloc.add(const ChatDisconnectRequested());
+    } else if (_chatBloc.state.isForbidden &&
+        !_conversations.isStale &&
+        _accessRetry == null) {
+      // Refused, yet still a member: removed and added back at the same time.
+      _accessRetry = Timer(const Duration(seconds: 2), () {
+        _accessRetry = null;
+        _reconnect();
+      });
+    }
+  }
+
+  void _reconnect() {
+    if (_conversations.selectedGone || _chatBloc.isClosed) return;
+    _chatBloc.add(
+      ChatConnectRequested(accessToken: widget.authController.accessToken),
+    );
+  }
 
   /// After a token refresh, reconnect a dropped socket with the new token.
   void _onAuthChanged() {
     final token = widget.authController.accessToken;
     if (token == null || token == _lastToken) return;
     _lastToken = token;
-    if (!_chatBloc.isClosed && !_chatBloc.state.isConnected) {
-      _chatBloc.add(ChatConnectRequested(accessToken: token));
-    }
+    if (!_chatBloc.state.isConnected) _reconnect();
+    unawaited(_conversations.refresh());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        !_chatBloc.isClosed &&
-        !_chatBloc.state.isConnected) {
-      _chatBloc.add(
-        ChatConnectRequested(accessToken: widget.authController.accessToken),
-      );
-    }
+    final resumed = state == AppLifecycleState.resumed;
+    _conversations.foreground = resumed;
+    if (resumed && !_chatBloc.state.isConnected) _reconnect();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.authController.removeListener(_onAuthChanged);
-    if (widget.chatBloc == null) {
-      _chatBloc.close();
-    }
-    if (widget.socketService == null) {
-      _socketService.dispose();
-    }
+    _conversations.removeListener(_onConversationsChanged);
+    _closeChat();
+    _conversations.foreground = false;
+    if (widget.conversations == null) _conversations.dispose();
     super.dispose();
   }
 
-  void _onRoomSelected(String roomId) {
-    setState(() {
-      _selectedRoom = roomId;
-    });
+  void _logout() {
+    _chatBloc.add(const ChatDisconnectRequested());
+    widget.authController.logout();
+  }
+
+  Future<void> _newChat() => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          fullscreenDialog: true,
+          builder: (_) => NewChatScreen(
+            conversations: _conversations,
+            currentSub: _mySub,
+          ),
+        ),
+      );
+
+  Widget _sidebar({required bool inDrawer}) {
+    void closing(VoidCallback action) {
+      if (inDrawer) Navigator.of(context).pop();
+      action();
+    }
+
+    return ListenableBuilder(
+      listenable: _conversations,
+      builder: (context, _) => Sidebar(
+        authController: widget.authController,
+        conversations: _conversations.conversations,
+        selectedChannel: _conversations.selected.channelId,
+        isStale: _conversations.isStale,
+        onSelected: (id) => closing(() => _conversations.select(id)),
+        onNewChat: _conversations.groupsSupported
+            ? () => closing(_newChat)
+            : null,
+        onLogoutPressed: () => closing(_logout),
+      ),
+    );
   }
 
   @override
@@ -115,65 +210,28 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
       value: _chatBloc,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isDesktop = constraints.maxWidth >= ResponsiveLayout.desktopBreakpoint;
-
-          if (isDesktop) {
-            // =================================================================
-            // Dual-Pane Layout (Screens >= 800px)
-            // =================================================================
-            return Scaffold(
-              body: Row(
-                children: [
-                  Sidebar(
-                    authController: widget.authController,
-                    selectedRoom: _selectedRoom,
-                    onRoomSelected: _onRoomSelected,
-                    onLogoutPressed: () {
-                      _chatBloc.add(const ChatDisconnectRequested());
-                      widget.authController.logout();
-                    },
-                  ),
-                  Expanded(
-                    child: ChatScreen(
-                      authController: widget.authController,
-                      socketService: _socketService,
-                      chatBloc: _chatBloc,
-                      isDesktop: true,
-                      activeRoom: _selectedRoom,
-                    ),
-                  ),
-                ],
-              ),
-            );
-          } else {
-            // =================================================================
-            // Mobile Stacked Layout (Screens < 800px)
-            // =================================================================
-            return ChatScreen(
-              authController: widget.authController,
-              socketService: _socketService,
-              chatBloc: _chatBloc,
-              isDesktop: false,
-              activeRoom: _selectedRoom,
-              drawer: Drawer(
-                child: SafeArea(
-                  child: Sidebar(
-                    authController: widget.authController,
-                    selectedRoom: _selectedRoom,
-                    onRoomSelected: (room) {
-                      _onRoomSelected(room);
-                      Navigator.of(context).pop(); // Close drawer on selection
-                    },
-                    onLogoutPressed: () {
-                      Navigator.of(context).pop();
-                      _chatBloc.add(const ChatDisconnectRequested());
-                      widget.authController.logout();
-                    },
-                  ),
-                ),
-              ),
-            );
-          }
+          final isDesktop =
+              constraints.maxWidth >= ResponsiveLayout.desktopBreakpoint;
+          final chat = ChatScreen(
+            key: ObjectKey(_chatBloc),
+            authController: widget.authController,
+            socketService: _socketService,
+            chatBloc: _chatBloc,
+            conversations: _conversations,
+            isDesktop: isDesktop,
+            drawer: isDesktop
+                ? null
+                : Drawer(child: SafeArea(child: _sidebar(inDrawer: true))),
+          );
+          if (!isDesktop) return chat;
+          return Scaffold(
+            body: Row(
+              children: [
+                _sidebar(inDrawer: false),
+                Expanded(child: chat),
+              ],
+            ),
+          );
         },
       ),
     );

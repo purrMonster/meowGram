@@ -10,15 +10,17 @@ import (
 
 func TestClientConfigExposesOnlyPublicSignInSettings(t *testing.T) {
 	cfg := &config.Config{
-		AutheliaIssuer:     "https://authelia.example.home.arpa",
-		AutheliaClientID:   "meowgram",
-		WSEndpoint:         "/ws",
-		WSTicketEndpoint:   "/api/ws-ticket",
-		SyncEndpoint:       "/api/messages/sync",
-		PushDeviceEndpoint: "/api/push/devices",
-		HealthEndpoint:     "/healthz",
-		DatabaseURL:        "postgres://meowgram:secret@db/meowgram",
-		GoogleCredentials:  "/run/secrets/fcm.json",
+		AutheliaIssuer:        "https://authelia.example.home.arpa",
+		AutheliaClientID:      "meowgram",
+		WSEndpoint:            "/ws",
+		WSTicketEndpoint:      "/api/ws-ticket",
+		SyncEndpoint:          "/api/messages/sync",
+		PushDeviceEndpoint:    "/api/push/devices",
+		HealthEndpoint:        "/healthz",
+		ConversationsEndpoint: "/custom/chats",
+		PrincipalsEndpoint:    "/api/principals",
+		DatabaseURL:           "postgres://meowgram:secret@db/meowgram",
+		GoogleCredentials:     "/run/secrets/fcm.json",
 	}
 	res := httptest.NewRecorder()
 	ClientConfigHandler(cfg).ServeHTTP(res, httptest.NewRequest("GET", ClientConfigPath, nil))
@@ -34,13 +36,15 @@ func TestClientConfigExposesOnlyPublicSignInSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"issuer":            "https://authelia.example.home.arpa",
-		"client_id":         "meowgram",
-		"ws_path":           "/ws",
-		"ws_ticket_path":    "/api/ws-ticket",
-		"sync_path":         "/api/messages/sync",
-		"push_devices_path": "/api/push/devices",
-		"health_path":       "/healthz",
+		"issuer":             "https://authelia.example.home.arpa",
+		"client_id":          "meowgram",
+		"ws_path":            "/ws",
+		"ws_ticket_path":     "/api/ws-ticket",
+		"sync_path":          "/api/messages/sync",
+		"push_devices_path":  "/api/push/devices",
+		"health_path":        "/healthz",
+		"conversations_path": "/custom/chats",
+		"principals_path":    "/api/principals",
 	}
 	if len(got) != len(want) {
 		t.Fatalf("unexpected fields: %v", got)
