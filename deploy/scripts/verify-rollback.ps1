@@ -17,8 +17,12 @@ try {
  }
  docker build --build-context "previous=$(Join-Path $scratch 'previous')" --build-context "r2=$(Join-Path $scratch 'r2')" -f "$repo/deploy/rollback/Dockerfile" -t meowgram-rollback:verification $repo
  if ($LASTEXITCODE -ne 0) { throw 'Rollback fixture build failed.' }
- docker compose -p $project -f $compose run --rm rollback
- if ($LASTEXITCODE -ne 0) { throw 'Rollback drill failed.' }
+ foreach ($zone in 'UTC','Asia/Kolkata') {
+  docker compose -p $project -f $compose run --rm -e "TZ=$zone" rollback
+  if ($LASTEXITCODE -ne 0) { throw "Rollback drill failed ($zone)." }
+  docker compose -p $project -f $compose down --volumes --remove-orphans
+  if ($LASTEXITCODE -ne 0) { throw 'Rollback scratch cleanup failed.' }
+ }
 } finally {
  try {
   docker compose -p $project -f $compose down --volumes --remove-orphans

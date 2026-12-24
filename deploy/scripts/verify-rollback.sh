@@ -29,4 +29,9 @@ tar -xf "$scratch/previous.tar" -C "$scratch/previous"
 git -C "$repo" archive --format=tar --output="$scratch/r2.tar" v2.0.0 server
 tar -xf "$scratch/r2.tar" -C "$scratch/r2"
 docker build --build-context "previous=$scratch/previous" --build-context "r2=$scratch/r2" -f "$repo/deploy/rollback/Dockerfile" -t meowgram-rollback:verification "$repo"
-docker compose -p "$project" -f "$repo/deploy/rollback.compose.yml" run --rm rollback
+for zone in UTC Asia/Kolkata; do
+ echo "Upgrade and return drill TZ=$zone"
+ docker compose -p "$project" -f "$repo/deploy/rollback.compose.yml" run --rm -e "TZ=$zone" rollback
+ # Fresh databases for each timezone.
+ docker compose -p "$project" -f "$repo/deploy/rollback.compose.yml" down --volumes --remove-orphans
+done
