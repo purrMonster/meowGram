@@ -16,17 +16,15 @@ import (
 )
 
 // TestRealNtfy publishes to the pinned ntfy program that deploy/ntfy/probe.go
-// started, through TLS as in production, and reads the alert as its owner would.
+// started, through TLS as in production, and reads the alert as the app would.
 func TestRealNtfy(t *testing.T) {
 	raw := os.Getenv("MEOWGRAM_REAL_NTFY_URL")
 	if raw == "" {
 		t.Skip("use the verify-ntfy script: it supplies the real ntfy program")
 	}
-	topicA, topicB := os.Getenv("NTFY_TOPIC_A"), os.Getenv("NTFY_TOPIC_B")
-	read := func(user, topic string) (messages []map[string]any) {
+	read := func(topic string) (messages []map[string]any) {
 		t.Helper()
 		request, _ := http.NewRequest("GET", raw+"/"+topic+"/json?poll=1", nil)
-		request.SetBasicAuth(user, os.Getenv("NTFY_PASSWORD_"+strings.ToUpper(user[len(user)-1:])))
 		response, err := http.DefaultClient.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -45,9 +43,7 @@ func TestRealNtfy(t *testing.T) {
 			messages = append(messages, message)
 		}
 	}
-	before := len(read("reader-a", topicA))
-
-	f := setup(t, `{"cat":"`+topicA+`","muted":"`+topicB+`"}`, func(sub string) (bool, error) { return sub == "cat", nil }, ok)
+	f := setup(t, only("cat"), ok)
 	target, err := url.Parse(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -55,31 +51,25 @@ func TestRealNtfy(t *testing.T) {
 	front := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
 	defer front.Close()
 	f.origin, f.client.Transport = front.URL, front.Client().Transport
-	write(t, f.files.TokenFile, os.Getenv("NTFY_PUBLISHER_TOKEN"))
+	f.cfg.TokenFile = "" // like ntfy.sh, anyone may publish to a topic they know
 
 	group := "10000000-0000-0000-0000-000000000001"
 	activity := chat.PushActivity{ChannelID: &group, ExcludeHuman: "sender"}
 	if err = f.PublishActivity(context.Background(), activity); err != nil {
 		t.Fatal(err)
 	}
-	got := read("reader-a", topicA)
-	if len(got) != before+1 {
-		t.Fatalf("cat has %d new alerts, want 1", len(got)-before)
+	got := read(f.Topic("cat"))
+	if len(got) != 1 {
+		t.Fatalf("cat has %d alerts, want 1", len(got))
 	}
-	last := got[len(got)-1]
-	if last["title"] != "meowGram" || last["message"] != "New message" || strings.Contains(strings.ToLower(mustJSON(last)), group) {
+	if got[0]["title"] != "meowGram" || got[0]["message"] != "New message" || strings.Contains(mustJSON(got), group) {
 		t.Fatal("alert is not the generic one")
 	}
-	if len(read("reader-b", topicB)) != 0 {
+	if len(read(f.Topic("muted"))) != 0 {
 		t.Fatal("a muted person was alerted")
 	}
-
-	write(t, f.files.TokenFile, "tk_wrong")
-	if err = f.PublishActivity(context.Background(), activity); err != errDelivery {
-		t.Fatalf("wrong token: %v", err)
-	}
-	if len(read("reader-a", topicA)) != before+1 {
-		t.Fatal("a refused alert was delivered")
+	if err = f.SendTest(context.Background(), "muted"); err != nil || len(read(f.Topic("muted"))) != 1 || len(read(f.Topic("cat"))) != 1 {
+		t.Fatalf("the test alert must reach only the person who asked: %v", err)
 	}
 }
 

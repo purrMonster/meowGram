@@ -7,7 +7,7 @@ import (
 
 func TestPushConfiguration(t *testing.T) {
 	clear := func() {
-		for _, name := range []string{"NTFY_ENABLED", "NTFY_BASE_URL", "NTFY_TOKEN_FILE", "NTFY_RECIPIENTS_FILE", "NTFY_TIMEOUT", "PUSH_COALESCE_INTERVAL"} {
+		for _, name := range []string{"NTFY_ENABLED", "NTFY_BASE_URL", "NTFY_TOKEN_FILE", "NTFY_TOPIC_KEY_FILE", "NTFY_TIMEOUT", "PUSH_COALESCE_INTERVAL"} {
 			t.Setenv(name, "")
 		}
 	}
@@ -20,10 +20,8 @@ func TestPushConfiguration(t *testing.T) {
 	if _, _, err = loadPush(); err == nil {
 		t.Fatal("enabled without its settings")
 	}
-	t.Setenv("NTFY_BASE_URL", "https://ntfy.example.com")
-	t.Setenv("NTFY_TOKEN_FILE", "/run/secrets/token")
-	t.Setenv("NTFY_RECIPIENTS_FILE", "/run/secrets/recipients")
-	if n, _, err = loadPush(); err != nil || !n.Enabled || n.Timeout != 5*time.Second {
+	t.Setenv("NTFY_TOPIC_KEY_FILE", "/run/secrets/ntfy-topic-key")
+	if n, _, err = loadPush(); err != nil || !n.Enabled || n.BaseURL != "https://ntfy.sh" || n.TokenFile != "" || n.Timeout != 5*time.Second {
 		t.Fatalf("enabled: %+v %v", n, err)
 	}
 	for name, value := range map[string]string{"NTFY_TIMEOUT": "0s", "PUSH_COALESCE_INTERVAL": "2h", "NTFY_ENABLED": "maybe"} {

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -169,10 +170,25 @@ func main() {
 	case <-time.After(5 * time.Second):
 		panic("relay request timeout")
 	}
-	// meowGram's own publisher against this same server.
+	// meowGram's own publisher against a server that needs no sign-in, like ntfy.sh.
+	openListener, err := net.Listen("tcp", "127.0.0.1:0")
+	must(err)
+	openAddress := openListener.Addr().String()
+	openListener.Close()
+	open := exec.Command("ntfy", "serve", "--listen-http", openAddress, "--base-url", "http://"+openAddress, "--cache-file", dir+"/open.db", "--log-level", "error")
+	must(open.Start())
+	defer func() { open.Process.Kill(); open.Wait() }()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if r, e := client.Get("http://" + openAddress + "/v1/health"); e == nil {
+			r.Body.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			panic("open server readiness timeout")
+		}
+	}
 	publisher := exec.Command("/ntfy.test", "-test.v", "-test.run=^TestRealNtfy$", "-test.timeout=30s")
-	publisher.Env = append(os.Environ(), "MEOWGRAM_REAL_NTFY_URL="+base, "NTFY_PUBLISHER_TOKEN="+string(token),
-		"NTFY_TOPIC_A="+a, "NTFY_TOPIC_B="+b, "NTFY_PASSWORD_A="+passwords["reader-a"], "NTFY_PASSWORD_B="+passwords["reader-b"])
+	publisher.Env = append(os.Environ(), "MEOWGRAM_REAL_NTFY_URL=http://"+openAddress)
 	publisher.Stdout, publisher.Stderr = os.Stdout, os.Stderr
 	check("meowGram publisher against real ntfy", publisher.Run() == nil)
 	fmt.Printf("PASS ntfy contract: %d checks; TZ=%s; real binary v2.34.0; no external network\n", count, os.Getenv("TZ"))

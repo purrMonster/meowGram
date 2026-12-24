@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"slices"
 	"testing"
 	"time"
@@ -48,11 +49,38 @@ func TestAlertTargetsFollowMembershipMuteCapabilityAndLease(t *testing.T) {
 	expect("lounge without its sender", nil, "b", "a-new", "outsider-new")
 	expect("group: members on group-aware devices", group, "", "a-new", "b-new")
 	expect("group without its sender", group, "a", "b-new")
+	may(group, "", "a", false) // nothing to read yet
+	may(nil, "", "outsider", false)
+	inGroup, inLounge := storeMessage(t, db, "c", group), storeMessage(t, db, "c", nil)
+	people := func(channel *string, exclude string, want ...string) {
+		t.Helper()
+		if got, err := devices.AlertPeople(ctx, channel, exclude); err != nil || !slices.Equal(got, want) {
+			t.Fatalf("AlertPeople(%v,%q)=%v err=%v want %v", channel, exclude, got, err, want)
+		}
+	}
+	people(group, "c", "a", "b")
+	people(group, "a", "b")
+	people(nil, "c", "a", "b", "outsider")
+	may(group, "", "c", false) // only their own message
 	may(group, "", "a", true)
 	may(group, "a", "a", false)
 	may(group, "", "outsider", false)
 	may(nil, "", "outsider", true)
 	may(nil, "", "unknown", false)
+
+	for _, read := range []struct {
+		channel *string
+		id      string
+	}{{group, inGroup}, {nil, inLounge}} {
+		if err := conversations.MarkRead(ctx, "a", read.channel, read.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	people(group, "c", "b")
+	people(nil, "c", "b", "outsider")
+	storeMessage(t, db, "b", group)
+	people(group, "b", "a", "c")
+	people(nil, "", "b", "outsider") // reading one chat says nothing about another
 
 	if err := conversations.SetMute(ctx, "b", group, true); err != nil {
 		t.Fatal(err)
@@ -97,4 +125,12 @@ func TestAlertTargetsPageBeyondOneBatch(t *testing.T) {
 	if total != 1001 {
 		t.Fatalf("total=%d", total)
 	}
+}
+
+func storeMessage(t *testing.T, db *sql.DB, sender string, channel *string) (id string) {
+	t.Helper()
+	if err := db.QueryRow(`INSERT INTO messages(sender_id,channel_id,text_content,created_at) VALUES($1,$2,'x',clock_timestamp()) RETURNING id`, sender, channel).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }

@@ -56,11 +56,39 @@ func (r *DeviceRepository) AlertTargets(ctx context.Context, channel *string, ex
 	return result, rows.Err()
 }
 
-// MayAlert reports whether one person may be alerted about channel now.
+// hasUnread filters the same rows: somebody else's message in $1 is newer than
+// what that person has read.
+const hasUnread = ` AND EXISTS(SELECT 1 FROM messages m
+  LEFT JOIN conversation_user_state r ON r.user_sub=%[1]s AND r.channel_id IS NOT DISTINCT FROM $1::uuid
+  WHERE (m.channel_id=$1::uuid OR ($1::uuid IS NULL AND m.channel_id IS NULL))
+   AND m.sender_id IS DISTINCT FROM %[1]s
+   AND (r.read_at IS NULL OR (m.created_at,m.id)>(r.read_at,r.read_message_id)))`
+
+// AlertPeople lists everyone who may be alerted about channel now and has
+// something unread there.
+func (r *DeviceRepository) AlertPeople(ctx context.Context, channel *string, excludeSub string) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT u.authelia_sub FROM users u WHERE `+
+		fmt.Sprintf(humanMayBeAlerted+hasUnread, "u.authelia_sub")+` ORDER BY u.authelia_sub`, channel, excludeSub)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var people []string
+	for rows.Next() {
+		var sub string
+		if err := rows.Scan(&sub); err != nil {
+			return nil, err
+		}
+		people = append(people, sub)
+	}
+	return people, rows.Err()
+}
+
+// MayAlert asks the same about one person, right before each attempt.
 func (r *DeviceRepository) MayAlert(ctx context.Context, channel *string, excludeSub, sub string) (bool, error) {
 	var allowed bool
 	err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users u WHERE u.authelia_sub=$3
- AND `+fmt.Sprintf(humanMayBeAlerted, "u.authelia_sub")+`)`, channel, excludeSub, sub).Scan(&allowed)
+ AND `+fmt.Sprintf(humanMayBeAlerted+hasUnread, "u.authelia_sub")+`)`, channel, excludeSub, sub).Scan(&allowed)
 	return allowed, err
 }
 func (r *DeviceRepository) DeleteInvalid(ctx context.Context, token string) error {

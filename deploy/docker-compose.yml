@@ -85,7 +85,7 @@ services:
       - NTFY_ENABLED=${NTFY_ENABLED:-false}
       - NTFY_BASE_URL=${NTFY_BASE_URL:-}
       - NTFY_TOKEN_FILE=${NTFY_TOKEN_FILE:-}
-      - NTFY_RECIPIENTS_FILE=${NTFY_RECIPIENTS_FILE:-}
+      - NTFY_TOPIC_KEY_FILE=${NTFY_TOPIC_KEY_FILE:-}
       - NTFY_TIMEOUT=${NTFY_TIMEOUT:-5s}
       - PUSH_COALESCE_INTERVAL=${PUSH_COALESCE_INTERVAL:-30s}
       # FCM service account: place the JSON at deploy/secrets/fcm-service-account.json

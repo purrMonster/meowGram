@@ -27,6 +27,8 @@ type ClientConfigResponse struct {
 	PrincipalsPath    string `json:"principals_path"`
 	// Absent when photos and videos are off, and before 3.0.
 	Media *ClientMediaConfig `json:"media,omitempty"`
+	// Absent when alerts through ntfy are off, and before 3.0.
+	AlertsPath string `json:"alerts_path,omitempty"`
 }
 
 // ClientMediaConfig lets the app refuse a file before sending it.
@@ -43,6 +45,10 @@ func ClientConfigHandler(cfg *config.Config) http.HandlerFunc {
 	if cfg.Media.Enabled {
 		media = &ClientMediaConfig{Path: MediaPath, ImageMaxBytes: cfg.Media.ImageMaxBytes, VideoMaxBytes: cfg.Media.VideoMaxBytes}
 	}
+	var alerts string
+	if cfg.Ntfy.Enabled {
+		alerts = AlertsPath
+	}
 	body, _ := json.Marshal(ClientConfigResponse{
 		Issuer:          cfg.AutheliaIssuer,
 		ClientID:        cfg.AutheliaClientID,
@@ -55,6 +61,7 @@ func ClientConfigHandler(cfg *config.Config) http.HandlerFunc {
 		ConversationsPath: cfg.ConversationsEndpoint,
 		PrincipalsPath:    cfg.PrincipalsEndpoint,
 		Media:             media,
+		AlertsPath:        alerts,
 	})
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

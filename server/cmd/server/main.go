@@ -90,12 +90,14 @@ func main() {
 	} else {
 		logger.Warn("GOOGLE_APPLICATION_CREDENTIALS not set; FCM alerts disabled")
 	}
+	var alerts *ntfy.Service
 	if cfg.Ntfy.Enabled {
-		svc, err := ntfy.NewService(ntfy.Config{BaseURL: cfg.Ntfy.BaseURL, TokenFile: cfg.Ntfy.TokenFile, RecipientsFile: cfg.Ntfy.RecipientsFile, Timeout: cfg.Ntfy.Timeout}, deviceRepo)
+		svc, err := ntfy.NewService(ntfy.Config{BaseURL: cfg.Ntfy.BaseURL, TokenFile: cfg.Ntfy.TokenFile, TopicKeyFile: cfg.Ntfy.TopicKeyFile, Timeout: cfg.Ntfy.Timeout}, deviceRepo)
 		if err != nil {
 			logger.Error("Failed to initialize ntfy alerts", "error", err)
 			os.Exit(1)
 		}
+		alerts = svc
 		providers["ntfy"] = svc
 		logger.Info("ntfy alerts enabled")
 	}
@@ -180,6 +182,10 @@ func main() {
 		os.Exit(1)
 	}
 	handler.RegisterConversationRoutes(mux, cfg.ConversationsEndpoint, cfg.PrincipalsEndpoint, conversations, authMiddleware)
+
+	if alerts != nil {
+		handler.RegisterAlertRoutes(mux, alerts, logger, authMiddleware)
+	}
 
 	// Photos and videos are optional and never stop chat from starting.
 	if cfg.Media.Enabled {

@@ -9,11 +9,11 @@ import (
 
 // Ntfy holds the optional iPhone alert provider. Disabled needs no other value.
 type Ntfy struct {
-	Enabled        bool
-	BaseURL        string
-	TokenFile      string
-	RecipientsFile string
-	Timeout        time.Duration
+	Enabled      bool
+	BaseURL      string
+	TokenFile    string // optional
+	TopicKeyFile string
+	Timeout      time.Duration
 }
 
 func loadPush() (Ntfy, time.Duration, error) {
@@ -30,9 +30,12 @@ func loadPush() (Ntfy, time.Duration, error) {
 	if !n.Enabled {
 		return n, interval, nil
 	}
-	n.BaseURL, n.TokenFile, n.RecipientsFile = os.Getenv("NTFY_BASE_URL"), os.Getenv("NTFY_TOKEN_FILE"), os.Getenv("NTFY_RECIPIENTS_FILE")
-	if n.BaseURL == "" || n.TokenFile == "" || n.RecipientsFile == "" {
-		return Ntfy{}, 0, errors.New("NTFY_BASE_URL, NTFY_TOKEN_FILE and NTFY_RECIPIENTS_FILE are required when NTFY_ENABLED=true")
+	n.BaseURL, n.TokenFile, n.TopicKeyFile = os.Getenv("NTFY_BASE_URL"), os.Getenv("NTFY_TOKEN_FILE"), os.Getenv("NTFY_TOPIC_KEY_FILE")
+	if n.BaseURL == "" {
+		n.BaseURL = "https://ntfy.sh"
+	}
+	if n.TopicKeyFile == "" {
+		return Ntfy{}, 0, errors.New("NTFY_TOPIC_KEY_FILE is required when NTFY_ENABLED=true")
 	}
 	n.Timeout, err = boundedDuration("NTFY_TIMEOUT", 5*time.Second, 100*time.Millisecond, 30*time.Second)
 	return n, interval, err
