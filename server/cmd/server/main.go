@@ -133,9 +133,9 @@ func main() {
 	}
 
 	// Browser clients exchange their bearer token for a one-use WebSocket ticket.
-	mux.Handle("POST /api/ws-ticket", authMiddleware(handler.WSTicketHandler(ticketStore, logger)))
+	mux.Handle("POST /api/ws-ticket", handler.NoStore(authMiddleware(handler.WSTicketHandler(ticketStore, logger, repository.NewConversationRepository(db)))))
 	if cfg.WSTicketEndpoint != "/api/ws-ticket" {
-		mux.Handle("POST "+cfg.WSTicketEndpoint, authMiddleware(handler.WSTicketHandler(ticketStore, logger)))
+		mux.Handle("POST "+cfg.WSTicketEndpoint, handler.NoStore(authMiddleware(handler.WSTicketHandler(ticketStore, logger, repository.NewConversationRepository(db)))))
 	}
 
 	// Both message routes share bot authentication and API budgets; no other route admits Basic.
@@ -165,10 +165,13 @@ func main() {
 		logger.Error("Failed to configure message send route", "error", err)
 		os.Exit(1)
 	}
+	handler.RegisterConversationRoutes(mux, cfg.ConversationsEndpoint, cfg.PrincipalsEndpoint, repository.NewConversationRepository(db), authMiddleware)
+
 	// Global Middleware chain: RequestLogger -> CORS -> Mux
 	var rootHandler http.Handler = mux
 	rootHandler = middleware.GlobalRateLimit(ratelimit.New(cfg.RateLimits.GlobalPerMinute, cfg.RateLimits.GlobalBurst), cfg.HealthEndpoint)(rootHandler)
 	rootHandler = middleware.CORS(cfg)(rootHandler)
+	rootHandler = handler.ConversationBasicGuard(rootHandler, cfg.ConversationsEndpoint, cfg.PrincipalsEndpoint)
 	rootHandler = middleware.RequestLogger(logger)(rootHandler)
 
 	srv := &http.Server{
