@@ -334,6 +334,12 @@ func TestRetriedUploadPostsOnce(t *testing.T) {
 	if len(f.immich.files) != 1 {
 		t.Fatalf("Immich kept %d files", len(f.immich.files))
 	}
+	// The interrupted request may still hold one of the person's two places.
+	for deadline := time.Now().Add(5 * time.Second); f.media.active() > 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("an upload never ended")
+		}
+	}
 	// The answer was lost, so the app asks again, twice at the same time.
 	uploads := f.immich.uploads
 	var wait sync.WaitGroup
@@ -362,6 +368,18 @@ func TestRetriedUploadPostsOnce(t *testing.T) {
 	}
 	if status, _ := f.share("ann", testVideo, fields...); status != 403 {
 		t.Fatalf("retry after removal: %d", status)
+	}
+}
+
+// The app tries again after a 503 and gives up after a 400, so an outage of
+// Immich must never look like a broken upload.
+func TestImmichOutageIsAlwaysRetryable(t *testing.T) {
+	f := newMediaFixture(t)
+	f.immich.status = 500
+	for i := range 150 {
+		if status, _ := f.share("ann", testPhoto, "upload_key", uuid.NewString()); status != 503 {
+			t.Fatalf("attempt %d: status %d", i, status)
+		}
 	}
 }
 
@@ -493,4 +511,10 @@ func TestBotsAreKeptAwayFromMedia(t *testing.T) {
 			t.Fatalf("%s: %d", path, w.Code)
 		}
 	}
+}
+
+func (h *Media) active() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.total
 }

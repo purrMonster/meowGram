@@ -186,8 +186,10 @@ func (h *Media) upload(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, counted)
 	} else if err = h.store(ctx, upload.ID, kind, fields.created, counted); err != nil {
 		// Immich may have given up halfway: stop waiting for the rest of the file.
+		// That can end the request's context too, so look at it first.
+		gone := r.Context().Err() != nil
 		body.stop()
-		h.uploadError(w, r, err)
+		h.uploadError(w, err, gone)
 		return
 	}
 
@@ -219,13 +221,13 @@ func (h *Media) store(ctx context.Context, id string, kind mediaType, created ti
 	return h.Uploads.Finish(record, id, asset, file.count)
 }
 
-func (h *Media) uploadError(w http.ResponseWriter, r *http.Request, err error) {
+func (h *Media) uploadError(w http.ResponseWriter, err error, gone bool) {
 	switch {
 	case errors.Is(err, errFileTooLarge):
 		writeSyncJSONError(w, 413, "too_large", "file too large")
 	case errors.Is(err, immich.ErrRejected):
 		writeSyncJSONError(w, 415, "unsupported_media_type", "not a supported photo or video")
-	case errors.Is(err, errUploadBroken), r.Context().Err() != nil:
+	case errors.Is(err, errUploadBroken), gone:
 		writeSyncJSONError(w, 400, "interrupted", "upload interrupted")
 	case errors.Is(err, context.DeadlineExceeded):
 		mediaRetry(w, 504, "timeout", "the upload took too long", 5)
