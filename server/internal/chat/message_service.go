@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"meowgram/server/internal/model"
+	"meowgram/server/internal/repository"
 )
 
 // MaxTextRunes is shared by all message transports.
@@ -25,6 +26,11 @@ var (
 // MessageStore returns only after the message has committed.
 type MessageStore interface {
 	Create(context.Context, string, string, string) (*model.Message, error)
+}
+
+// ScopedMessageStore commits into one group after checking current membership.
+type ScopedMessageStore interface {
+	CreateScoped(context.Context, repository.SendPrincipal, string, *string) (*model.Message, error)
 }
 
 type MessagePublisher interface {
@@ -59,10 +65,14 @@ func NewMessageService(store MessageStore, publisher MessagePublisher, budget Me
 // A non-nil message with ErrBroadcastStopped is durable; callers must not treat
 // it as a failed insert. Publication does not acknowledge delivery to clients.
 func (s *MessageService) Send(ctx context.Context, senderID, username, text string) (*model.Message, error) {
-	if s.budget != nil {
-		if allowed, retry := s.budget.Allow("human:" + senderID); !allowed {
-			return nil, &MessageRateError{RetryAfter: retry}
-		}
+	return s.SendTo(ctx, senderID, username, text, nil)
+}
+
+// SendTo is Send for one conversation; nil is the lounge. A sender who is no
+// longer a member gets repository.ErrConversationForbidden and nothing is stored.
+func (s *MessageService) SendTo(ctx context.Context, senderID, username, text string, channel *string) (*model.Message, error) {
+	if err := s.Attempt(senderID); err != nil {
+		return nil, err
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -72,8 +82,19 @@ func (s *MessageService) Send(ctx context.Context, senderID, username, text stri
 		return nil, ErrMessageTooLong
 	}
 	writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	message, err := s.store.Create(writeCtx, senderID, username, text)
-	cancel()
+	defer cancel()
+	var message *model.Message
+	var err error
+	if channel == nil {
+		message, err = s.store.Create(writeCtx, senderID, username, text)
+	} else if scoped, ok := s.store.(ScopedMessageStore); ok {
+		message, err = scoped.CreateScoped(writeCtx, repository.SendPrincipal{Kind: "human", ID: senderID, Username: username}, text, channel)
+	} else {
+		err = errors.New("message store does not support groups")
+	}
+	if errors.Is(err, repository.ErrConversationForbidden) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrMessagePersistence, err)
 	}
@@ -81,8 +102,20 @@ func (s *MessageService) Send(ctx context.Context, senderID, username, text stri
 		Type: "chat", ID: message.ID, SenderID: message.SenderID,
 		SenderKind: message.SenderKind,
 		Username:   message.Username, TextContent: message.TextContent, CreatedAt: message.CreatedAt,
+		ChannelID: message.ChannelID,
 	}) {
 		return message, ErrBroadcastStopped
 	}
 	return message, nil
+}
+
+// Attempt spends one unit of the sender's budget, including for a frame that is
+// rejected before it reaches a store.
+func (s *MessageService) Attempt(senderID string) error {
+	if s.budget != nil {
+		if allowed, retry := s.budget.Allow("human:" + senderID); !allowed {
+			return &MessageRateError{RetryAfter: retry}
+		}
+	}
+	return nil
 }

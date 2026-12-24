@@ -31,6 +31,8 @@ type Config struct {
 	AutheliaClientID      string
 	AutheliaAudience      string
 	GoogleCredentials     string
+	Ntfy                  Ntfy
+	PushCoalesceInterval  time.Duration
 	SyncEndpoint          string
 	HealthEndpoint        string
 	WSEndpoint            string
@@ -247,6 +249,10 @@ func Load() (*Config, error) {
 	idleTimeout := parseDurationSeconds(os.Getenv("IDLE_TIMEOUT_SECONDS"), 60*time.Second)
 
 	googleCredentials := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")
+	ntfy, pushInterval, err := loadPush()
+	if err != nil {
+		return nil, err
+	}
 	limits, err := loadRateLimits()
 	if err != nil {
 		return nil, err
@@ -288,9 +294,10 @@ func Load() (*Config, error) {
 		ImmichDomain:       immichDomain,
 		ImmichAPIURL:       immichAPIURL,
 		GoogleCredentials:  googleCredentials,
-		ReadTimeout:        readTimeout,
-		WriteTimeout:       writeTimeout,
-		IdleTimeout:        idleTimeout,
+		Ntfy:               ntfy, PushCoalesceInterval: pushInterval,
+		ReadTimeout:  readTimeout,
+		WriteTimeout: writeTimeout,
+		IdleTimeout:  idleTimeout,
 	}, nil
 }
 

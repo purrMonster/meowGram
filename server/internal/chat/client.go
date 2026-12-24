@@ -31,9 +31,50 @@ const (
 	sendBufferSize = 256
 )
 
-// InboundPayload represents an incoming client message format.
-type InboundPayload struct {
-	TextContent string `json:"text_content"`
+// CloseRevoked tells the app that it was removed from the group, so it must not
+// reconnect to it (4000-4999 is the range RFC 6455 leaves to applications).
+const CloseRevoked = 4403
+
+var errInvalidPayload = errors.New("invalid message payload")
+
+// parseInbound returns the text of one inbound frame for a socket bound to bound.
+// A frame can name its conversation but can never choose another one. Older lounge
+// apps send bare text or only text_content, so on a lounge socket text that merely
+// looks like JSON is still a chat message; anything that mentions a conversation,
+// and everything on a group socket that starts like an object, must be well formed.
+func parseInbound(payload []byte, bound *string) (string, error) {
+	text := strings.TrimSpace(string(payload))
+	if !strings.HasPrefix(text, "{") {
+		return text, nil
+	}
+	var fields map[string]json.RawMessage
+	err := json.Unmarshal(payload, &fields)
+	raw, named := fields["channel_id"]
+	strict := bound != nil || named || (err != nil && strings.Contains(text, `"channel_id"`))
+	var content string
+	if err != nil || json.Unmarshal(fields["text_content"], &content) != nil || content == "" {
+		if strict {
+			return "", errInvalidPayload
+		}
+		return text, nil
+	}
+	if named {
+		var channel *string
+		if json.Unmarshal(raw, &channel) != nil {
+			return "", errInvalidPayload
+		}
+		if channel != nil {
+			id, err := repository.ParseChannel(*channel)
+			if err != nil {
+				return "", errInvalidPayload
+			}
+			channel = &id
+		}
+		if scopeKey(channel) != scopeKey(bound) {
+			return "", errInvalidPayload
+		}
+	}
+	return content, nil
 }
 
 // Client mediates communication between an authenticated peer's WebSocket connection and the Hub.
@@ -45,9 +86,35 @@ type Client struct {
 	msgRepo *repository.MessageRepository
 	service *MessageService
 	logger  *slog.Logger
+
+	channel *string       // bound for the life of the socket; nil is the lounge
+	quit    chan struct{} // closed by the Hub when access is revoked
 }
 
-// NewClient instantiates a new Client instance.
+func (c *Client) scope() string { return scopeKey(c.channel) }
+
+// cancel stops the writer without flushing its queue. Only called from Hub.Run,
+// at most once, because the client is unregistered in the same step.
+func (c *Client) cancel() {
+	if c.quit != nil {
+		close(c.quit)
+	}
+	if c.conn != nil {
+		// A writer blocked on a stalled peer cannot notice quit; cut it off.
+		time.AfterFunc(time.Second, func() { _ = c.conn.Close() })
+	}
+}
+
+func (c *Client) revoked() bool {
+	select {
+	case <-c.quit:
+		return true
+	default:
+		return false
+	}
+}
+
+// NewClient binds a connection to one conversation (nil: the lounge).
 func NewClient(
 	hub *Hub,
 	conn *websocket.Conn,
@@ -55,6 +122,7 @@ func NewClient(
 	msgRepo *repository.MessageRepository,
 	service *MessageService,
 	logger *slog.Logger,
+	channel *string,
 ) *Client {
 	return &Client{
 		hub:     hub,
@@ -64,6 +132,8 @@ func NewClient(
 		msgRepo: msgRepo,
 		service: service,
 		logger:  logger,
+		channel: channel,
+		quit:    make(chan struct{}),
 	}
 }
 
@@ -111,13 +181,13 @@ func (c *Client) ReadPump() {
 		// the same attempt budget as before the service extraction.
 		textContent := ""
 		if messageType == websocket.TextMessage {
-			textContent = strings.TrimSpace(string(payload))
-			var parsed InboundPayload
-			if err := json.Unmarshal(payload, &parsed); err == nil && parsed.TextContent != "" {
-				textContent = parsed.TextContent
-			}
+			textContent, err = parseInbound(payload, c.channel)
 		}
-		_, err = c.service.Send(context.Background(), c.user.AutheliaSub, c.user.Username, textContent)
+		if err == nil {
+			_, err = c.service.SendTo(context.Background(), c.user.AutheliaSub, c.user.Username, textContent, c.channel)
+		} else if budget := c.service.Attempt(c.user.AutheliaSub); budget != nil {
+			err = budget
+		}
 		switch {
 		case err == nil, errors.Is(err, ErrEmptyMessage):
 			continue
@@ -125,7 +195,9 @@ func (c *Client) ReadPump() {
 			c.sendError("Message rate limit reached. Please wait before sending again.")
 		case errors.Is(err, ErrMessageTooLong):
 			c.sendError("Message too long: the limit is 4000 characters.")
-		case errors.Is(err, ErrBroadcastStopped):
+		case errors.Is(err, errInvalidPayload):
+			c.sendError("Message not sent: it was not addressed to this conversation.")
+		case errors.Is(err, repository.ErrConversationForbidden), errors.Is(err, ErrBroadcastStopped):
 			return
 		default:
 			c.logger.Error("Failed to persist message to PostgreSQL; aborting broadcast", "error", err, "sub", c.user.AutheliaSub)
@@ -138,6 +210,7 @@ func (c *Client) ReadPump() {
 func (c *Client) sendError(text string) {
 	c.hub.SendTo(c, &model.WSMessage{
 		Type:        "error",
+		ChannelID:   c.channel,
 		TextContent: text,
 		CreatedAt:   time.Now().UTC(),
 	})
@@ -158,7 +231,15 @@ func (c *Client) WritePump() {
 
 	for {
 		select {
+		case <-c.quit:
+			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+			_ = c.conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(CloseRevoked, "removed from conversation"))
+			return
 		case message, ok := <-c.send:
+			// select picks at random when both are ready: revocation always wins.
+			if c.revoked() {
+				continue
+			}
 			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			if !ok {
 				// The Hub closed the channel during unregistration
@@ -181,8 +262,11 @@ func (c *Client) WritePump() {
 
 			// Flush any additional queued messages into the same write buffer to optimize network I/O
 			n := len(c.send)
-			for i := 0; i < n; i++ {
-				extraMsg := <-c.send
+			for i := 0; i < n && !c.revoked(); i++ {
+				extraMsg, open := <-c.send
+				if !open {
+					break
+				}
 				extraData, err := json.Marshal(extraMsg)
 				if err == nil {
 					_, _ = w.Write([]byte{'\n'})
@@ -206,11 +290,20 @@ func (c *Client) WritePump() {
 
 // SendHistory loads recent persisted messages from PostgreSQL and queues them for
 // this client via the Hub. Call it after the client has been registered.
-func (c *Client) SendHistory(ctx context.Context, limit int) {
-	messages, err := c.msgRepo.GetRecent(ctx, limit)
+//
+// It returns repository.ErrConversationForbidden if the user is no longer a
+// member. The check runs after registration on purpose: a removal that commits
+// before it is seen here, and one that commits later finds the socket in the Hub.
+// The caller must not start the pumps on that error.
+func (c *Client) SendHistory(ctx context.Context, limit int) error {
+	principal := repository.SendPrincipal{Kind: "human", ID: c.user.AutheliaSub}
+	messages, err := c.msgRepo.GetRecentChannel(ctx, principal, c.channel, limit)
+	if err != nil && (c.channel != nil || errors.Is(err, repository.ErrConversationForbidden)) {
+		return err
+	}
 	if err != nil {
 		c.logger.Warn("Failed to load message history for client", "error", err)
-		return
+		return nil
 	}
 
 	for _, msg := range messages {
@@ -222,10 +315,12 @@ func (c *Client) SendHistory(ctx context.Context, limit int) {
 			Username:    msg.Username,
 			TextContent: msg.TextContent,
 			CreatedAt:   msg.CreatedAt,
+			ChannelID:   msg.ChannelID,
 		}
 
 		if !c.hub.SendTo(c, envelope) {
-			return
+			return nil
 		}
 	}
+	return nil
 }

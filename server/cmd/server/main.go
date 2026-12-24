@@ -18,6 +18,7 @@ import (
 	"meowgram/server/internal/fcm"
 	"meowgram/server/internal/handler"
 	"meowgram/server/internal/middleware"
+	"meowgram/server/internal/ntfy"
 	"meowgram/server/internal/ratelimit"
 	"meowgram/server/internal/repository"
 )
@@ -74,26 +75,37 @@ func main() {
 	messageRepo := repository.NewMessageRepository(db)
 	deviceRepo := repository.NewDeviceRepository(db)
 
-	// Initialize FCM service if credentials are provided
-	var fcmService *fcm.Service
+	// Alert providers are independent and optional: one failing never affects
+	// another, message storage or live delivery.
+	providers := map[string]chat.PushPublisher{}
 	if cfg.GoogleCredentials != "" {
 		svc, err := fcm.NewService(context.Background(), logger, cfg.GoogleCredentials, deviceRepo)
 		if err != nil {
-			logger.Warn("Failed to initialize FCM service, push notifications will be disabled", "error", err)
+			logger.Warn("Failed to initialize FCM service, FCM alerts will be disabled", "error", err)
 		} else {
-			fcmService = svc
+			providers["fcm"] = svc
 			logger.Info("FCM Service initialized successfully")
 		}
 	} else {
-		logger.Warn("GOOGLE_APPLICATION_CREDENTIALS not set; push notifications disabled")
+		logger.Warn("GOOGLE_APPLICATION_CREDENTIALS not set; FCM alerts disabled")
+	}
+	if cfg.Ntfy.Enabled {
+		svc, err := ntfy.NewService(ntfy.Config{BaseURL: cfg.Ntfy.BaseURL, TokenFile: cfg.Ntfy.TokenFile, RecipientsFile: cfg.Ntfy.RecipientsFile, Timeout: cfg.Ntfy.Timeout}, deviceRepo)
+		if err != nil {
+			logger.Error("Failed to initialize ntfy alerts", "error", err)
+			os.Exit(1)
+		}
+		providers["ntfy"] = svc
+		logger.Info("ntfy alerts enabled")
 	}
 
 	// Initialize the Real-Time Broadcast Hub
 	var publisher chat.PushPublisher
-	if fcmService != nil {
-		publisher = fcmService // avoid a non-nil interface wrapping a nil *fcm.Service
+	if len(providers) > 0 {
+		publisher = chat.PushProviders{Logger: logger, Providers: providers}
 	}
 	hub := chat.NewHub(logger, publisher, ratelimit.New(cfg.RateLimits.MessagePerMinute, cfg.RateLimits.MessageBurst))
+	hub.SetPushInterval(cfg.PushCoalesceInterval)
 	hubCtx, hubCancel := context.WithCancel(context.Background())
 	defer hubCancel()
 
@@ -126,6 +138,7 @@ func main() {
 	userBudget := middleware.UserRateLimit(ratelimit.New(cfg.RateLimits.APIPerMinute, cfg.RateLimits.APIBurst))
 	authMiddleware := func(next http.Handler) http.Handler { return verifyIdentity(userBudget(next)) }
 	ticketStore := auth.NewWSTicketStore()
+	conversations := handler.RevokingStore{ConversationStore: repository.NewConversationRepository(db), Tickets: ticketStore, Hub: hub}
 	wsHandler := handler.WebSocketHandler(hub, messageRepo, ticketStore, cfg, logger)
 	mux.Handle("/ws", wsHandler)
 	if cfg.WSEndpoint != "/ws" {
@@ -133,9 +146,9 @@ func main() {
 	}
 
 	// Browser clients exchange their bearer token for a one-use WebSocket ticket.
-	mux.Handle("POST /api/ws-ticket", handler.NoStore(authMiddleware(handler.WSTicketHandler(ticketStore, logger, repository.NewConversationRepository(db)))))
+	mux.Handle("POST /api/ws-ticket", handler.NoStore(authMiddleware(handler.WSTicketHandler(ticketStore, logger, conversations))))
 	if cfg.WSTicketEndpoint != "/api/ws-ticket" {
-		mux.Handle("POST "+cfg.WSTicketEndpoint, handler.NoStore(authMiddleware(handler.WSTicketHandler(ticketStore, logger, repository.NewConversationRepository(db)))))
+		mux.Handle("POST "+cfg.WSTicketEndpoint, handler.NoStore(authMiddleware(handler.WSTicketHandler(ticketStore, logger, conversations))))
 	}
 
 	// Both message routes share bot authentication and API budgets; no other route admits Basic.
@@ -165,7 +178,7 @@ func main() {
 		logger.Error("Failed to configure message send route", "error", err)
 		os.Exit(1)
 	}
-	handler.RegisterConversationRoutes(mux, cfg.ConversationsEndpoint, cfg.PrincipalsEndpoint, repository.NewConversationRepository(db), authMiddleware)
+	handler.RegisterConversationRoutes(mux, cfg.ConversationsEndpoint, cfg.PrincipalsEndpoint, conversations, authMiddleware)
 
 	// Global Middleware chain: RequestLogger -> CORS -> Mux
 	var rootHandler http.Handler = mux

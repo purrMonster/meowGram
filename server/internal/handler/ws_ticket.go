@@ -19,8 +19,8 @@ func WSTicketHandler(store *auth.WSTicketStore, logger *slog.Logger, conversatio
 			http.Error(w, "Unauthorized", http.StatusUnauthorized)
 			return
 		}
-		// This validates the selector/access only. Ticket/channel binding and scoped
-		// WebSocket consumption are introduced by UST-2.1.2.1.
+		// The ticket is bound to the conversation here and access is checked again
+		// when it is used. No body keeps the pre-2.1 meaning: the lounge.
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32768))
 		if err != nil {
 			conversationError(w, repository.ErrConversationInput)
@@ -50,8 +50,9 @@ func WSTicketHandler(store *auth.WSTicketStore, logger *slog.Logger, conversatio
 				conversationError(w, err)
 				return
 			}
+			input.Channel = &channel
 		}
-		ticket, err := store.Issue(user)
+		ticket, err := store.Issue(user, input.Channel)
 		if err != nil {
 			logger.Error("Failed to issue WebSocket ticket", "error", err)
 			http.Error(w, "Unable to establish WebSocket session", http.StatusServiceUnavailable)

@@ -77,6 +77,7 @@ func (r *MessageRepository) CreateBot(ctx context.Context, principalID, text str
 }
 
 // GetRecent retrieves the most recent N messages in chronological order (oldest to newest).
+// It reads the lounge only.
 func (r *MessageRepository) GetRecent(ctx context.Context, limit int) ([]*model.Message, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50

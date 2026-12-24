@@ -118,3 +118,67 @@ func (r *MessageRepository) GetScopedMessagesAfter(ctx context.Context, p SendPr
 	}
 	return messages, version, nil
 }
+
+// CanRead reports whether p may currently read channel (nil: the lounge). It
+// returns ErrConversationForbidden for a non-member and for an unknown group.
+func (r *MessageRepository) CanRead(ctx context.Context, p SendPrincipal, channel *string) error {
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	return readableChannel(ctx, tx, p, channel, false)
+}
+
+// GetRecentChannel authorizes and reads the newest messages of one conversation
+// in a single snapshot, oldest first.
+func (r *MessageRepository) GetRecentChannel(ctx context.Context, p SendPrincipal, channel *string, limit int) ([]*model.Message, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	tx, err := r.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err = readableChannel(ctx, tx, p, channel, false); err != nil {
+		return nil, err
+	}
+	filter, args := "channel_id IS NULL", []any{limit}
+	if channel != nil {
+		filter, args = "channel_id=$2", append(args, *channel)
+	}
+	rows, err := tx.QueryContext(ctx, "SELECT "+scopedMessageColumns+` FROM (
+  SELECT * FROM messages WHERE `+filter+` ORDER BY created_at DESC,id DESC LIMIT $1) m`+scopedMessageJoins+`
+ ORDER BY m.created_at,m.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return scanScopedMessages(rows)
+}
+
+// CreateScoped commits a live-socket message. Membership is checked under the
+// conversation lock, so a send can never land after a committed removal.
+func (r *MessageRepository) CreateScoped(ctx context.Context, p SendPrincipal, text string, channel *string) (*model.Message, error) {
+	if p.Kind != "human" || p.ID == "" || text == "" {
+		return nil, ErrConversationInput
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if err = readableChannel(ctx, tx, p, channel, true); err != nil {
+		return nil, err
+	}
+	m := &model.Message{SenderID: p.ID, SenderKind: p.Kind, Username: p.Username, TextContent: text, ChannelID: channel}
+	if err = tx.QueryRowContext(ctx, `INSERT INTO messages(sender_id,text_content,channel_id) VALUES($1,$2,$3) RETURNING id,created_at`,
+		p.ID, text, channel).Scan(&m.ID, &m.CreatedAt); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	m.CreatedAt = m.CreatedAt.UTC()
+	return m, nil
+}

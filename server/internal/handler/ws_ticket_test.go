@@ -38,11 +38,11 @@ func TestTicketEndpointRequiresIdentityAndDisablesCaching(t *testing.T) {
 	if body.ExpiresIn != 30 {
 		t.Fatal("unexpected expiry")
 	}
-	user, ok := store.Consume(body.Ticket)
+	user, _, ok := store.Consume(body.Ticket)
 	if !ok || user.ID != "user" {
 		t.Fatal("ticket does not authenticate its user")
 	}
-	if _, ok = store.Consume(body.Ticket); ok {
+	if _, _, ok = store.Consume(body.Ticket); ok {
 		t.Fatal("ticket replay accepted")
 	}
 }

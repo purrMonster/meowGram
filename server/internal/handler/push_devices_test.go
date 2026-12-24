@@ -11,15 +11,17 @@ import (
 )
 
 type fakeRegistry struct {
-	sub, token string
-	deleted    bool
-	expiry     time.Time
+	sub, token    string
+	deleted       bool
+	conversations bool
+	expiry        time.Time
 }
 
-func (f *fakeRegistry) Register(_ context.Context, sub, token string, expiry time.Time) error {
+func (f *fakeRegistry) Register(_ context.Context, sub, token string, conversations bool, expiry time.Time) error {
 	f.sub = sub
 	f.token = token
 	f.expiry = expiry
+	f.conversations = conversations
 	return nil
 }
 func (f *fakeRegistry) Unregister(_ context.Context, sub, token string) error {
@@ -37,6 +39,10 @@ func TestPushDeviceAuthorizationAndValidation(t *testing.T) {
 		{"anonymous", "PUT", `{"token":"device"}`, false, 401},
 		{"register", "PUT", `{"token":"device"}`, true, 204},
 		{"remove", "DELETE", `{"token":"device"}`, true, 204},
+		{"declares groups", "PUT", `{"token":"device","capabilities":{"conversations":true}}`, true, 204},
+		{"unknown capability", "PUT", `{"token":"device","capabilities":{"admin":true}}`, true, 400},
+		{"wrong capability type", "PUT", `{"token":"device","capabilities":{"conversations":"yes"}}`, true, 400},
+		{"capability on delete", "DELETE", `{"token":"device","capabilities":{"conversations":true}}`, true, 400},
 		{"spoof owner", "PUT", `{"token":"device","user_sub":"someone-else"}`, true, 400},
 		{"empty token", "PUT", `{"token":""}`, true, 400},
 		{"extra JSON", "PUT", `{"token":"device"} {}`, true, 400},
@@ -56,6 +62,9 @@ func TestPushDeviceAuthorizationAndValidation(t *testing.T) {
 			}
 			if tc.code == 204 && registry.sub != "verified-user" {
 				t.Fatal("unverified ownership")
+			}
+			if registry.conversations != (tc.name == "declares groups") {
+				t.Fatal("group support must be declared, never assumed")
 			}
 			if tc.code == 204 && tc.method == "PUT" && time.Until(registry.expiry) < 23*time.Hour {
 				t.Fatal("missing lease")

@@ -11,26 +11,16 @@ import (
 	"meowgram/server/internal/ratelimit"
 )
 
-// PushPublisher sends content-free activity to authenticated device registrations.
-// It is satisfied by *fcm.Service; tests can supply a fake.
-type PushPublisher interface {
-	PublishActivity(ctx context.Context, title, body string, data map[string]string) error
-}
-
-const (
-	// Push notifications remain content-free (no message text or sender).
-	pushTitle = "meowGram"
-	pushBody  = "New messages in the lounge 🐾"
-
-	// minPushInterval throttles lounge-activity pushes; notifications collapse on
-	// the device anyway, so one per interval is enough.
-	minPushInterval = 30 * time.Second
-)
-
 // directMessage is a frame addressed to a single client (history replay, error notices).
 type directMessage struct {
 	client  *Client
 	message *model.WSMessage
+}
+
+// revocation closes one member's sockets for one group.
+type revocation struct {
+	channel, sub string
+	done         chan struct{}
 }
 
 // Hub maintains the set of active connected WebSocket clients and serializes
@@ -41,6 +31,9 @@ type directMessage struct {
 // only Run closes a client's send channel. Every other goroutine reaches a client
 // through the Hub (Broadcast, SendTo), so no goroutine can ever send on a channel
 // that the Hub has already closed.
+//
+// Every client is bound to one conversation when it connects. Chat, presence and
+// join/leave notices are only ever delivered within that conversation.
 type Hub struct {
 	messageLimit *ratelimit.Group
 	// Registered active clients.
@@ -56,11 +49,11 @@ type Hub struct {
 	Unregister chan *Client
 
 	direct chan directMessage
+	revoke chan revocation
 	done   chan struct{}
-	push   chan struct{}
 
-	publisher PushPublisher
-	logger    *slog.Logger
+	push   *pushScheduler
+	logger *slog.Logger
 }
 
 // NewHub initializes and returns a new Hub instance. publisher may be nil, in
@@ -77,12 +70,15 @@ func NewHub(logger *slog.Logger, publisher PushPublisher, limits ...*ratelimit.G
 		Register:     make(chan *Client),
 		Unregister:   make(chan *Client),
 		direct:       make(chan directMessage, 256),
+		revoke:       make(chan revocation),
 		done:         make(chan struct{}),
-		push:         make(chan struct{}, 1),
-		publisher:    publisher,
+		push:         newPushScheduler(publisher, DefaultPushInterval, logger),
 		logger:       logger,
 	}
 }
+
+// SetPushInterval changes the per-conversation alert spacing. Call before Run.
+func (h *Hub) SetPushInterval(interval time.Duration) { h.push.interval = interval }
 
 // stopped reports whether Run has returned. Checked first because the buffered
 // channels would otherwise accept (and silently strand) frames after shutdown.
@@ -152,15 +148,23 @@ func (h *Hub) SendTo(c *Client, msg *model.WSMessage) bool {
 	}
 }
 
+// Revoke closes every socket sub holds for the group and returns once the Hub has
+// done so. Frames still queued for those sockets are discarded, not flushed. A
+// stopped Hub has already closed every socket.
+func (h *Hub) Revoke(channel, sub string) {
+	r := revocation{channel: channel, sub: sub, done: make(chan struct{})}
+	select {
+	case h.revoke <- r:
+		<-r.done
+	case <-h.done:
+	}
+}
+
 // Run executes the central event coordination loop for the Hub.
 // It must be launched in its own dedicated background goroutine.
 func (h *Hub) Run(ctx context.Context) {
 	defer close(h.done)
 	h.logger.Info("Real-Time Broadcast Hub initialized and running")
-
-	if h.publisher != nil {
-		go h.pushWorker(ctx)
-	}
 
 	for {
 		select {
@@ -172,8 +176,7 @@ func (h *Hub) Run(ctx context.Context) {
 				"username", client.user.Username,
 				"active_clients", len(h.clients),
 			)
-			h.broadcastSystemNotice(client.user.Username + " pounced into the lounge! 🐾")
-			h.broadcastPresence()
+			h.announce(client, "pounced into", "! 🐾")
 
 		// 2. Client Unregistration
 		case client := <-h.Unregister:
@@ -184,8 +187,22 @@ func (h *Hub) Run(ctx context.Context) {
 					"username", client.user.Username,
 					"active_clients", len(h.clients),
 				)
-				h.broadcastSystemNotice(client.user.Username + " slinked away from the lounge. 💤")
-				h.broadcastPresence()
+				h.announce(client, "slinked away from", ". 💤")
+			}
+
+		// Membership removal: the row is already gone, so close what is open.
+		case r := <-h.revoke:
+			var last *Client
+			for client := range h.clients {
+				if client.scope() == r.channel && client.user.AutheliaSub == r.sub {
+					client.cancel()
+					h.remove(client)
+					last = client
+				}
+			}
+			close(r.done)
+			if last != nil {
+				h.announce(last, "slinked away from", ". 💤")
 			}
 
 		// 3. Single-client frames (history replay, error notices)
@@ -196,20 +213,9 @@ func (h *Hub) Run(ctx context.Context) {
 
 		// 4. Message Fan-Out / Broadcast
 		case message := <-h.Broadcast:
-			// Existing sockets/devices are lounge-only. Epic 2 adds group-bound
-			// delivery; accepting a scoped HTTP send must never leak into this lane.
-			if message.ChannelID != nil {
-				continue
-			}
-			for client := range h.clients {
-				h.deliver(client, message)
-			}
-			if message.Type == "chat" && h.publisher != nil {
-				// Coalesce: at most one pending push request.
-				select {
-				case h.push <- struct{}{}:
-				default:
-				}
+			h.toScope(message.ChannelID, message)
+			if message.Type == "chat" {
+				h.push.signal(ctx, message)
 			}
 
 		// 5. Graceful Shutdown
@@ -243,58 +249,44 @@ func (h *Hub) remove(client *Client) {
 	close(client.send)
 }
 
-// pushWorker sends at most one content-free lounge-activity push per minPushInterval.
-func (h *Hub) pushWorker(ctx context.Context) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-h.push:
-		}
-
-		sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := h.publisher.PublishActivity(sendCtx, pushTitle, pushBody,
-			map[string]string{"type": "lounge_activity"})
-		cancel()
-		if err != nil {
-			h.logger.Error("Failed to push FCM notification", "error", err)
-		}
-
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(minPushInterval):
-		}
+// announce tells the rest of a client's conversation that it came or went.
+func (h *Hub) announce(client *Client, verb, end string) {
+	place := " the lounge"
+	if client.channel != nil {
+		place = " the group"
 	}
-}
-
-func (h *Hub) broadcastSystemNotice(content string) {
-	notice := &model.WSMessage{
+	h.toScope(client.channel, &model.WSMessage{
 		Type:        "system",
+		ChannelID:   client.channel,
 		Username:    "meowGram System",
-		TextContent: content,
+		TextContent: client.user.Username + " " + verb + place + end,
 		CreatedAt:   time.Now().UTC(),
-	}
+	})
+	h.broadcastPresence(client.channel)
+}
+
+func (h *Hub) toScope(channel *string, message *model.WSMessage) {
+	scope := scopeKey(channel)
 	for client := range h.clients {
-		h.deliver(client, notice)
+		if client.scope() == scope {
+			h.deliver(client, message)
+		}
 	}
 }
 
-func (h *Hub) broadcastPresence() {
+func (h *Hub) broadcastPresence(channel *string) {
+	scope := scopeKey(channel)
 	userMap := make(map[string]model.UserPresence)
 	for client := range h.clients {
-		if client.user != nil {
-			sub := client.user.AutheliaSub
-			username := client.user.Username
-			if strings.TrimSpace(username) == "" {
-				username = sub
-			}
-			userMap[sub] = model.UserPresence{
-				Username: username,
-				Sub:      sub,
-				IsOnline: true,
-			}
+		if client.scope() != scope || client.user == nil {
+			continue
 		}
+		sub := client.user.AutheliaSub
+		username := client.user.Username
+		if strings.TrimSpace(username) == "" {
+			username = sub
+		}
+		userMap[sub] = model.UserPresence{Username: username, Sub: sub, IsOnline: true}
 	}
 
 	users := make([]model.UserPresence, 0, len(userMap))
@@ -305,12 +297,18 @@ func (h *Hub) broadcastPresence() {
 		return strings.ToLower(users[i].Username) < strings.ToLower(users[j].Username)
 	})
 
-	presenceMsg := &model.WSMessage{
+	h.toScope(channel, &model.WSMessage{
 		Type:      "presence",
+		ChannelID: channel,
 		Users:     users,
 		CreatedAt: time.Now().UTC(),
+	})
+}
+
+// scopeKey is the comparable form of a conversation; "" is the lounge.
+func scopeKey(channel *string) string {
+	if channel == nil {
+		return ""
 	}
-	for client := range h.clients {
-		h.deliver(client, presenceMsg)
-	}
+	return *channel
 }
