@@ -18,6 +18,9 @@ class ChatInputBar extends StatefulWidget {
   /// keyboard only: on a phone it would cover the chat with the software one.
   final bool autofocus;
 
+  /// Opens the choice of photos and videos; null hides the button.
+  final VoidCallback? onAttach;
+
   /// Who the message goes to, for the hint.
   final String place;
 
@@ -29,6 +32,7 @@ class ChatInputBar extends StatefulWidget {
     this.controller,
     this.place = 'the lounge',
     this.autofocus = false,
+    this.onAttach,
   });
 
   @override
@@ -117,13 +121,26 @@ class _ChatInputBarState extends State<ChatInputBar> {
                   ),
                   child: Row(
                     children: [
-                      const SizedBox(width: 14),
-                      Icon(
-                        Icons.pets_rounded,
-                        size: 18,
-                        color: theme.colorScheme.primary.withValues(alpha: 0.7),
-                      ),
-                      const SizedBox(width: 8),
+                      if (widget.onAttach != null)
+                        IconButton(
+                          icon: const Icon(
+                            Icons.add_photo_alternate_outlined,
+                            size: 22,
+                          ),
+                          tooltip: 'Share photos or videos',
+                          color: theme.colorScheme.primary,
+                          onPressed: widget.onAttach,
+                        )
+                      else ...[
+                        const SizedBox(width: 14),
+                        Icon(
+                          Icons.pets_rounded,
+                          size: 18,
+                          color:
+                              theme.colorScheme.primary.withValues(alpha: 0.7),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       Expanded(
                         child: TextField(
                           controller: _controller,

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:meowgram_client/src/media/media_service.dart';
 import 'package:meowgram_client/src/models/chat_message.dart';
+import 'package:meowgram_client/src/widgets/media_tile.dart';
 
 /// Renders a single chat message bubble conforming to meowGram styling rules.
 ///
@@ -12,10 +14,14 @@ class MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final String? currentSub;
 
+  /// Loads photos and videos. Without it they appear as text.
+  final MediaService? media;
+
   const MessageBubble({
     super.key,
     required this.message,
     this.currentSub,
+    this.media,
   });
 
   @override
@@ -115,6 +121,9 @@ class MessageBubble extends StatelessWidget {
             ? '@${message.username}'
             : (message.senderId != null ? '@${message.senderId}' : 'Guest'));
 
+    final shared = media == null ? null : message.media;
+    final text = shared?.caption ?? message.textContent;
+
     return Align(
       alignment: isSelf ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -153,7 +162,9 @@ class MessageBubble extends StatelessWidget {
 
             // Chat Bubble Container
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
+              padding: shared != null
+                  ? const EdgeInsets.fromLTRB(6, 6, 6, 10)
+                  : const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
               decoration: BoxDecoration(
                 color: bubbleBg,
                 borderRadius: BorderRadius.only(
@@ -174,14 +185,23 @@ class MessageBubble extends StatelessWidget {
                 crossAxisAlignment:
                     isSelf ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                 children: [
-                  SelectableText(
-                    message.textContent,
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      color: textColor,
-                      height: 1.35,
+                  if (shared != null) ...[
+                    MediaTile(
+                      message: message,
+                      media: media!,
+                      sender: displayName,
                     ),
-                  ),
+                    if (text.isNotEmpty) const SizedBox(height: 8),
+                  ],
+                  if (text.isNotEmpty)
+                    SelectableText(
+                      text,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        color: textColor,
+                        height: 1.35,
+                      ),
+                    ),
                   const SizedBox(height: 4),
                   Row(
                     mainAxisSize: MainAxisSize.min,

@@ -344,6 +344,10 @@ class AppConfig {
       ? _server!.resolve(_server!.principalsPath)
       : Uri.parse('$apiBaseUrl/').resolve(principalsPath).toString();
 
+  /// What the server offers beyond chat; see [kClientConfigPath].
+  static Uri get clientConfigUri =>
+      Uri.parse('$apiBaseUrl/').resolve(kClientConfigPath);
+
   /// Resolves the full URL for the catch-up synchronization REST service.
   static String syncUrl({String? baseUrlOverride}) {
     if (_server != null) {
@@ -399,34 +403,7 @@ class AppConfig {
     return provider == 'ntfy' && !kIsWeb && platform == TargetPlatform.iOS;
   }
 
-  // ===========================================================================
-  // Immich Integration Endpoints (Release 2 Preparation)
-  // ===========================================================================
-
-  /// Immich instance domain name (e.g. 'immich.example.home.arpa').
-  /// Sourced strictly at compile-time from `--dart-define=IMMICH_DOMAIN=...`
-  static const String immichDomain = String.fromEnvironment(
-    'IMMICH_DOMAIN',
-    defaultValue: '',
-  );
-
-  /// Immich REST API base URL (e.g. 'https://immich.example.home.arpa/api').
-  /// Sourced strictly at compile-time from `--dart-define=IMMICH_API_URL=...`
-  static const String _rawImmichApiUrl = String.fromEnvironment(
-    'IMMICH_API_URL',
-    defaultValue: '',
-  );
-  static String get immichApiUrl {
-    if (_rawImmichApiUrl.isNotEmpty) {
-      return _rawImmichApiUrl.replaceAll(RegExp(r'/+$'), '');
-    }
-    if (immichDomain.isEmpty) return '';
-    final isSecure = useSecureSchemes || port == '443';
-    final scheme = isSecure ? 'https' : 'http';
-    return '$scheme://$immichDomain/api';
-  }
-
-  // NOTE: there is intentionally no IMMICH_API_KEY here. Anything passed with
-  // --dart-define is compiled into every binary and the web bundle; the Immich
-  // key must stay on the server, which proxies Immich requests (Release 2).
+  // NOTE: the app knows nothing about Immich. Photos and videos go through the
+  // meowGram server, which holds the key: anything passed with --dart-define is
+  // compiled into every binary and the web bundle.
 }

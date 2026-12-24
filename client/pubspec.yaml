@@ -21,10 +21,12 @@ dependencies:
   hive: ^2.2.3
   hive_flutter: ^1.1.0
   http: ^1.6.0
+  image_picker: ^1.2.4
   intl: ^0.20.3
   jose: ^0.3.5+2
   openid_client: ^0.4.10+2
   url_launcher: ^6.3.3
+  video_player: ^2.14.1
   web: ^1.1.1
   web_socket_channel: ^3.0.3
   workmanager: ^0.10.10

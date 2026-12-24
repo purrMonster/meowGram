@@ -6,7 +6,9 @@ import 'package:go_router/go_router.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
 import 'package:meowgram_client/src/config/app_config.dart';
+import 'package:meowgram_client/src/media/media_service.dart';
 import 'package:meowgram_client/src/models/conversation.dart';
+import 'package:meowgram_client/src/screens/attach_screen.dart';
 import 'package:meowgram_client/src/screens/conversation_details_screen.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/services/conversations_controller.dart';
@@ -14,6 +16,7 @@ import 'package:meowgram_client/src/storage/local_message_repository.dart';
 import 'package:meowgram_client/src/widgets/chat_input_bar.dart';
 import 'package:meowgram_client/src/widgets/connection_badge.dart';
 import 'package:meowgram_client/src/widgets/message_bubble.dart';
+import 'package:meowgram_client/src/widgets/outgoing_list.dart';
 
 /// One conversation: timeline, message box and connection state.
 ///
@@ -28,6 +31,9 @@ class ChatScreen extends StatefulWidget {
   final ConversationsController? conversations;
   final Widget? drawer;
 
+  /// Shares and shows photos and videos.
+  final MediaService? media;
+
   const ChatScreen({
     super.key,
     required this.authController,
@@ -36,6 +42,7 @@ class ChatScreen extends StatefulWidget {
     this.isDesktop = false,
     this.conversations,
     this.drawer,
+    this.media,
   });
 
   @override
@@ -160,6 +167,31 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           ),
         ),
       );
+
+  /// Lets the person choose, look again and write a caption, then queues it.
+  Future<void> _attach(String place) async {
+    final media = widget.media!;
+    final files = await pickMedia(context);
+    if (files.isEmpty || !mounted) return;
+    final caption = await Navigator.of(context).push(
+      MaterialPageRoute<String>(
+        fullscreenDialog: true,
+        builder: (_) => AttachScreen(files: files, place: place),
+      ),
+    );
+    if (caption == null) return;
+    for (final (i, file) in files.indexed) {
+      try {
+        await media.share(file, _channelId, caption: i == 0 ? caption : '');
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('One file could not be read.')),
+        );
+      }
+    }
+    if (mounted) _scrollToBottom();
+  }
 
   void _sendMessage(String text) {
     _chatBloc.add(ChatSendMessage(text));
@@ -423,12 +455,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         return MessageBubble(
                           message: msg,
                           currentSub: currentSub,
+                          media: widget.media,
                         );
                       },
                     );
                   },
                 ),
               ),
+
+              if (widget.media != null)
+                OutgoingList(media: widget.media!, channelId: _channelId),
 
               // Quick suggestion action chips
               Padding(
@@ -464,19 +500,26 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               ),
 
               // Responsive Chat Input Bar with mobile software keyboard handling
-              BlocBuilder<ChatBloc, ChatState>(
-                builder: (context, state) {
-                  return ChatInputBar(
-                    isConnected: state.isConnected,
-                    onSendMessage: _sendMessage,
-                    onSendPressed: _scrollToBottom,
-                    controller: _draft,
-                    autofocus: widget.isDesktop,
-                    place: conversation.isLounge
+              ListenableBuilder(
+                listenable: widget.media ?? const AlwaysStoppedAnimation(null),
+                builder: (context, _) => BlocBuilder<ChatBloc, ChatState>(
+                  builder: (context, state) {
+                    final place = conversation.isLounge
                         ? 'the lounge'
-                        : conversation.title(currentSub),
-                  );
-                },
+                        : conversation.title(currentSub);
+                    return ChatInputBar(
+                      isConnected: state.isConnected,
+                      onSendMessage: _sendMessage,
+                      onSendPressed: _scrollToBottom,
+                      controller: _draft,
+                      autofocus: widget.isDesktop,
+                      place: place,
+                      onAttach: widget.media?.settings == null
+                          ? null
+                          : () => _attach(place),
+                    );
+                  },
+                ),
               ),
             ],
           ),

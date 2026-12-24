@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
+import 'package:meowgram_client/src/media/media_service.dart';
 import 'package:meowgram_client/src/screens/chat_screen.dart';
 import 'package:meowgram_client/src/screens/new_chat_screen.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
@@ -29,6 +30,7 @@ class ResponsiveLayout extends StatefulWidget {
   final AuthController authController;
   final ConversationsController? conversations;
   final SocketFactory? socketFactory;
+  final MediaService? media;
 
   static const double desktopBreakpoint = 800.0;
 
@@ -37,6 +39,7 @@ class ResponsiveLayout extends StatefulWidget {
     required this.authController,
     this.conversations,
     this.socketFactory,
+    this.media,
   });
 
   @override
@@ -48,6 +51,8 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
   late final ConversationsController _conversations;
   late ChatWebSocketService _socketService;
   late ChatBloc _chatBloc;
+  late final MediaService _media;
+  StreamSubscription<ChatMessage>? _postedSub;
   StreamSubscription<ChatState>? _blocSub;
   Timer? _accessRetry;
   String? _lastToken;
@@ -66,6 +71,13 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
           ),
           tokenProvider: () => auth.accessToken,
         );
+    _media = widget.media ??
+        MediaService(
+          tokenProvider: () => auth.accessToken,
+          thumbnails: _conversations.store.thumbnails,
+        );
+    _postedSub = _media.posted.listen(_onPosted);
+    unawaited(_media.refreshSettings());
     _openChat();
     _conversations.addListener(_onConversationsChanged);
     unawaited(_conversations.start());
@@ -104,6 +116,18 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
     _chatBloc.add(
       ChatInitializeRequested(accessToken: widget.authController.accessToken),
     );
+  }
+
+  /// The live connection usually brings it as well, unless it is down or shows
+  /// another conversation.
+  void _onPosted(ChatMessage message) {
+    if (message.channelId == _socketService.channelId) {
+      _chatBloc.add(ChatMessageReceived(message));
+    } else {
+      unawaited(
+        _conversations.store.messages(message.channelId).saveMessages([message]),
+      );
+    }
   }
 
   void _closeChat() {
@@ -153,6 +177,7 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final resumed = state == AppLifecycleState.resumed;
     _conversations.foreground = resumed;
+    if (resumed) unawaited(_media.refreshSettings());
     if (resumed && !_chatBloc.state.isConnected) _reconnect();
   }
 
@@ -163,6 +188,8 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
     _conversations.removeListener(_onConversationsChanged);
     _closeChat();
     _conversations.foreground = false;
+    unawaited(_postedSub?.cancel());
+    if (widget.media == null) _media.dispose();
     if (widget.conversations == null) _conversations.dispose();
     super.dispose();
   }
@@ -218,6 +245,7 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
             socketService: _socketService,
             chatBloc: _chatBloc,
             conversations: _conversations,
+            media: _media,
             isDesktop: isDesktop,
             drawer: isDesktop
                 ? null

@@ -353,8 +353,14 @@ class ChatBloc extends Bloc<ChatEvent, ChatState> {
     // (e.g., from local cache or prior broadcast).
     // -------------------------------------------------------------------------
     if (incoming.id != null && incoming.id!.isNotEmpty) {
-      final exists = state.messages.any((m) => m.id == incoming.id);
-      if (exists) {
+      final known = state.messages.indexWhere((m) => m.id == incoming.id);
+      if (known >= 0) {
+        // An older app version may have cached a photo as mere text.
+        if (state.messages[known].media != incoming.media) {
+          emit(state.copyWith(
+            messages: [...state.messages]..[known] = incoming,
+          ));
+        }
         // Persist to local cache in case timestamps or attributes were updated
         unawaited(_localRepo.saveMessages([incoming]));
         return;

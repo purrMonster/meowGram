@@ -7,6 +7,7 @@ import 'package:meowgram_client/src/config/app_config.dart';
 import 'package:meowgram_client/src/models/chat_message.dart';
 import 'package:meowgram_client/src/models/conversation.dart';
 import 'package:meowgram_client/src/storage/local_message_repository.dart';
+import 'package:meowgram_client/src/storage/thumbnail_cache.dart';
 
 /// Who the cached data belongs to: one account on one server.
 class AccountScope {
@@ -40,11 +41,14 @@ class AccountStore {
   /// Most messages kept on the device across all conversations.
   static const int maxCachedMessages = 10000;
 
+  /// Small pictures of shared photos and videos.
+  final ThumbnailCache thumbnails;
+
   final Future<Map<String, Object?> Function()> _read;
   final Future<void> Function(Map<String, Object?> puts, List<String> deletes)
       _write;
 
-  AccountStore._(this._read, this._write);
+  AccountStore._(this._read, this._write, this.thumbnails);
 
   /// Keeps everything in memory (tests, or when storage is unavailable).
   factory AccountStore.memory() {
@@ -55,12 +59,16 @@ class AccountStore {
         deletes.forEach(data.remove);
         data.addAll(puts);
       },
+      ThumbnailCache.memory(),
     );
   }
 
   /// Backed by a Hive box, or by memory if [opening] fails. Once the box is
   /// closed (sign-out), late reads see nothing and late writes fail.
-  factory AccountStore.hive(Future<Box<Object?>> opening) {
+  factory AccountStore.hive(
+    Future<Box<Object?>> opening, {
+    ThumbnailCache? thumbnails,
+  }) {
     final fallback = AccountStore.memory();
     final box = opening.then<Box<Object?>?>((b) => b, onError: (Object e) {
       debugPrint('Notice: local storage unavailable: $e');
@@ -79,6 +87,7 @@ class AccountStore {
         await b.deleteAll(deletes);
         await b.putAll(puts);
       },
+      thumbnails ?? ThumbnailCache.memory(),
     );
   }
 
@@ -117,9 +126,10 @@ class AccountStore {
             key.split(':')[1],
       }..remove('lounge');
 
-  /// Deletes a group's messages and cursor. The unsent draft stays until
+  /// Deletes a group's messages, thumbnails and cursor. The unsent draft stays until
   /// [saveDraft] clears it.
   Future<void> dropGroup(String channelId) async {
+    await thumbnails.dropGroup(channelId);
     final prefix = _messagePrefix(channelId);
     await _write({}, [
       _cursorKey(channelId),
@@ -220,6 +230,7 @@ class _ConversationMessages implements LocalMessageRepository {
 class AccountStores {
   static const String _registryBox = 'meowgram_accounts_v2';
   static const String _legacyKey = 'legacy_cache';
+  static const String _thumbnails = '_thumbnails';
 
   /// The single lounge cache of 2.0.0 and older. It does not say whose it is.
   static const String legacyBox = 'meowgram_messages_v1';
@@ -229,7 +240,17 @@ class AccountStores {
   /// (`AuthController.sessionRestored`). Otherwise it is left untouched and
   /// never shown, and the lounge is fetched again.
   static AccountStore open(AccountScope scope, {bool ownsLegacyCache = false}) =>
-      AccountStore.hive(_open(scope, ownsLegacyCache));
+      AccountStore.hive(
+        _open(scope, ownsLegacyCache),
+        thumbnails: ThumbnailCache(() => _openThumbnails(scope)),
+      );
+
+  static Future<LazyBox<Object?>> _openThumbnails(AccountScope scope) async {
+    final registry = await Hive.openBox<Object?>(_registryBox);
+    final name = 'meowgram_v2_${scope.id}$_thumbnails';
+    await registry.put('box:$name', true);
+    return Hive.openLazyBox<Object?>(name);
+  }
 
   static Future<Box<Object?>> _open(AccountScope scope, bool ownsLegacy) async {
     final registry = await Hive.openBox<Object?>(_registryBox);
@@ -273,7 +294,9 @@ class AccountStores {
       if (!key.startsWith('box:')) continue;
       final name = key.substring(4);
       // deleteFromDisk on an open box closes it, which stops late writes.
-      final box = await Hive.openBox<Object?>(name);
+      final BoxBase<Object?> box = name.endsWith(_thumbnails)
+          ? await Hive.openLazyBox<Object?>(name)
+          : await Hive.openBox<Object?>(name);
       await box.clear();
       await box.deleteFromDisk();
       await registry.delete(key);

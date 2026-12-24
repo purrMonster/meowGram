@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/auth/auth_state.dart';
 import 'package:meowgram_client/src/auth/token_storage.dart';
+import 'package:meowgram_client/src/media/media_service.dart';
 import 'package:meowgram_client/src/screens/responsive_layout.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/services/conversations_controller.dart';
@@ -17,10 +18,11 @@ class ChatApp {
   final AccountStore store;
   final ConversationsController conversations;
   final AuthController auth;
+  final MediaService media;
   final List<FakeSocket> sockets = [];
   SocketStatus? onConnect = SocketStatus.connected;
 
-  ChatApp._(this.server, this.store, this.conversations, this.auth);
+  ChatApp._(this.server, this.store, this.conversations, this.auth, this.media);
 
   FakeSocket get socket => sockets.last;
 
@@ -48,6 +50,12 @@ class ChatApp {
         client: fake.client,
       ),
       auth,
+      MediaService(
+        tokenProvider: () => auth.accessToken,
+        thumbnails: accountStore.thumbnails,
+        client: fake.client,
+        retryUnit: Duration.zero,
+      ),
     );
   }
 
@@ -63,6 +71,7 @@ class ChatApp {
         home: ResponsiveLayout(
           authController: auth,
           conversations: conversations,
+          media: media,
           socketFactory: (channelId) {
             final socket =
                 FakeSocket(channelId: channelId, onConnect: onConnect);
@@ -79,6 +88,7 @@ class ChatApp {
   Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
     conversations.dispose();
+    media.dispose();
     auth.dispose();
     await tester.pump(const Duration(seconds: 1));
   }

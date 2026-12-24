@@ -49,6 +49,17 @@ class FakeMeowGram {
   bool hasGroups = true;
   int revision = 1;
 
+  /// Photos and videos: off unless set, like the server.
+  bool hasMedia = false;
+
+  /// Stored files by media id, and what they were sent with.
+  final Map<String, List<int>> files = {};
+  final Map<String, Map<String, dynamic>> _byUploadKey = {};
+
+  /// Answers for the next uploads and downloads, before the real ones.
+  final List<int> mediaFailures = [];
+  int uploads = 0;
+
   /// Runs before a request is answered, to interleave other events.
   Future<void> Function(http.Request request)? before;
 
@@ -90,6 +101,17 @@ class FakeMeowGram {
     await before?.call(r);
     if (offline) throw http.ClientException('offline');
     final path = r.url.pathSegments;
+    if (path.last == 'client-config') {
+      return _json({
+        if (hasMedia)
+          'media': {
+            'path': '/api/media',
+            'image_max_bytes': 5000,
+            'video_max_bytes': 9000,
+          },
+      });
+    }
+    if (path[1] == 'media') return _media(r);
     if (path.last == 'sync') return _sync(r.url.queryParameters);
     if (!hasGroups) return http.Response('', 404);
     if (path[1] == 'principals') {
@@ -173,6 +195,44 @@ class FakeMeowGram {
         readable[id] = c.copyWith(unreadCount: 0);
     }
     return http.Response('', 204);
+  }
+
+  http.Response _media(http.Request r) {
+    if (!(r.headers['Authorization'] ?? '').startsWith('Bearer ey')) {
+      return _json({}, 401);
+    }
+    if (mediaFailures.isNotEmpty) {
+      return _json({}, mediaFailures.removeAt(0));
+    }
+    if (r.method == 'GET') {
+      final [_, _, id, form] = r.url.pathSegments;
+      final channel = messages
+          .firstWhere((m) => (m['media'] as Map?)?['id'] == id)['channel_id'];
+      final file = files[id];
+      if (!readable.containsKey(channel)) return _json({}, 404);
+      if (file == null) return _json({}, 410);
+      calls.last = 'GET $form';
+      return http.Response.bytes(file, 200);
+    }
+    final body = latin1.decode(r.bodyBytes);
+    String? field(String name) => RegExp(
+          'name="$name"\r\n(?:.+\r\n)*\r\n([^]*?)\r\n--',
+        ).firstMatch(body)?.group(1);
+    final channel = field('channel_id');
+    if (!readable.containsKey(channel)) return _json({}, 403);
+    final posted = _byUploadKey.putIfAbsent(field('upload_key')!, () {
+      uploads++;
+      final n = 500 + uploads;
+      final id = '00000000-0000-4000-a000-${'$n'.padLeft(12, '0')}';
+      files[id] = latin1.encode(field('file')!);
+      final caption = utf8.decode(latin1.encode(field('caption') ?? ''));
+      final m = message(n, channel: channel, sender: me.id)
+        ..['text_content'] = '📷 Photo${caption.isEmpty ? '' : ': $caption'}'
+        ..['media'] = {'id': id, 'kind': 'image', 'caption': caption};
+      messages.add(m);
+      return m;
+    });
+    return _json(posted, 201);
   }
 
   http.Response _sync(Map<String, String> query) {

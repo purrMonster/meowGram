@@ -25,8 +25,4 @@ void main() {
     }
   });
 
-  test('no hardcoded Immich host and no client-side Immich key', () {
-    expect(AppConfig.immichDomain, isEmpty);
-    expect(AppConfig.immichApiUrl, isEmpty);
-  });
 }
