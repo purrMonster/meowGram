@@ -98,15 +98,18 @@ func (s *MessageService) SendTo(ctx context.Context, senderID, username, text st
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrMessagePersistence, err)
 	}
+	return message, s.publish(message)
+}
+
+func (s *MessageService) publish(m *model.Message) error {
 	if !s.publisher.Publish(&model.WSMessage{
-		Type: "chat", ID: message.ID, SenderID: message.SenderID,
-		SenderKind: message.SenderKind,
-		Username:   message.Username, TextContent: message.TextContent, CreatedAt: message.CreatedAt,
-		ChannelID: message.ChannelID,
+		Type: "chat", ID: m.ID, SenderID: m.SenderID, SenderKind: m.SenderKind,
+		Username: m.Username, TextContent: m.TextContent, CreatedAt: m.CreatedAt,
+		ChannelID: m.ChannelID, Media: m.Media,
 	}) {
-		return message, ErrBroadcastStopped
+		return ErrBroadcastStopped
 	}
-	return message, nil
+	return nil
 }
 
 // Attempt spends one unit of the sender's budget, including for a frame that is

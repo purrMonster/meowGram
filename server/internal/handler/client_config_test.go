@@ -55,3 +55,19 @@ func TestClientConfigExposesOnlyPublicSignInSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestClientConfigOffersMediaOnlyWhenOn(t *testing.T) {
+	cfg := &config.Config{Media: config.Media{APIURL: "https://immich.example.home.arpa/api", KeyFile: "/run/secrets/immich", ImageMaxBytes: 5, VideoMaxBytes: 9}}
+	for on, want := range map[bool]string{false: "", true: `{"path":"/api/media","image_max_bytes":5,"video_max_bytes":9}`} {
+		cfg.Media.Enabled = on
+		res := httptest.NewRecorder()
+		ClientConfigHandler(cfg).ServeHTTP(res, httptest.NewRequest("GET", ClientConfigPath, nil))
+		var got map[string]json.RawMessage
+		if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if string(got["media"]) != want {
+			t.Errorf("on=%v: %s", on, got["media"])
+		}
+	}
+}

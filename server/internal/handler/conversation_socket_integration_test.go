@@ -30,6 +30,10 @@ type socketFixture struct {
 	url   string
 	store RevokingStore
 	group string
+	mux   *http.ServeMux
+	hub   *chat.Hub
+	as    func(http.Handler) http.Handler
+	http  *httptest.Server
 }
 
 // Identity comes from a header here; token verification has its own tests. The
@@ -64,9 +68,13 @@ func newSocketFixture(t *testing.T) *socketFixture {
 	if err := RegisterSendRoute(mux, "/api/messages", hub.MessageService(messages), 168*time.Hour, as, nil); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(mux)
+	mux.Handle("GET /api/messages/sync", as(SyncHandler(messages, logger)))
+	server := httptest.NewUnstartedServer(mux)
+	// Short, so that a slow transfer shows whether it is exempt from them.
+	server.Config.ReadTimeout, server.Config.WriteTimeout = time.Second, time.Second
+	server.Start()
 	t.Cleanup(server.Close)
-	f := &socketFixture{t: t, db: db, url: server.URL, store: store}
+	f := &socketFixture{t: t, db: db, url: server.URL, store: store, mux: mux, hub: hub, as: as, http: server}
 	conversation, _, err := store.Create(ctx, "ann", nil, []repository.PrincipalRef{{Kind: "human", ID: "ben"}}, true)
 	if err != nil {
 		t.Fatal(err)

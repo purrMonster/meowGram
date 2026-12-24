@@ -316,6 +316,7 @@ func (c *Client) SendHistory(ctx context.Context, limit int) error {
 			TextContent: msg.TextContent,
 			CreatedAt:   msg.CreatedAt,
 			ChannelID:   msg.ChannelID,
+			Media:       msg.Media,
 		}
 
 		if !c.hub.SendTo(c, envelope) {

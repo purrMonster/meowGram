@@ -57,16 +57,22 @@ func principalRevision(ctx context.Context, tx *sql.Tx, p SendPrincipal) (int64,
 }
 
 const scopedMessageColumns = `m.id,coalesce(m.sender_id,m.bot_principal_id::text),coalesce(u.username,b.username),m.text_content,m.created_at,
- CASE WHEN m.bot_principal_id IS NULL THEN 'human' ELSE 'bot' END,m.channel_id`
-const scopedMessageJoins = ` LEFT JOIN users u ON u.authelia_sub=m.sender_id LEFT JOIN bot_principals b ON b.id=m.bot_principal_id `
+ CASE WHEN m.bot_principal_id IS NULL THEN 'human' ELSE 'bot' END,m.channel_id,a.id,a.kind,a.mime,a.size_bytes,a.caption`
+const scopedMessageJoins = ` LEFT JOIN users u ON u.authelia_sub=m.sender_id LEFT JOIN bot_principals b ON b.id=m.bot_principal_id
+ LEFT JOIN media_assets a ON a.message_id=m.id `
 
 func scanScopedMessages(rows *sql.Rows) ([]*model.Message, error) {
 	defer rows.Close()
 	messages := []*model.Message{}
 	for rows.Next() {
 		var m model.Message
-		if err := rows.Scan(&m.ID, &m.SenderID, &m.Username, &m.TextContent, &m.CreatedAt, &m.SenderKind, &m.ChannelID); err != nil {
+		var id, kind, mime, caption *string
+		var size *int64
+		if err := rows.Scan(&m.ID, &m.SenderID, &m.Username, &m.TextContent, &m.CreatedAt, &m.SenderKind, &m.ChannelID, &id, &kind, &mime, &size, &caption); err != nil {
 			return nil, err
+		}
+		if id != nil {
+			m.Media = &model.Media{ID: *id, Kind: *kind, Mime: *mime, Size: *size, Caption: *caption}
 		}
 		m.CreatedAt = m.CreatedAt.UTC()
 		messages = append(messages, &m)

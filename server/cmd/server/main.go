@@ -17,6 +17,7 @@ import (
 	"meowgram/server/internal/database"
 	"meowgram/server/internal/fcm"
 	"meowgram/server/internal/handler"
+	"meowgram/server/internal/immich"
 	"meowgram/server/internal/middleware"
 	"meowgram/server/internal/ntfy"
 	"meowgram/server/internal/ratelimit"
@@ -180,6 +181,24 @@ func main() {
 	}
 	handler.RegisterConversationRoutes(mux, cfg.ConversationsEndpoint, cfg.PrincipalsEndpoint, conversations, authMiddleware)
 
+	// Photos and videos are optional and never stop chat from starting.
+	if cfg.Media.Enabled {
+		photos, err := immich.New(immich.Config{APIURL: cfg.Media.APIURL, KeyFile: cfg.Media.KeyFile, CAFile: cfg.Media.CAFile})
+		if err != nil {
+			logger.Error("Failed to set up photos and videos", "error", err)
+			os.Exit(1)
+		}
+		go checkImmich(photos, logger)
+		media := &handler.Media{
+			Files: photos, Uploads: repository.NewMediaRepository(db), Messages: messageRepo,
+			Service: hub.MessageService(messageRepo), Logger: logger,
+			ImageMaxBytes: cfg.Media.ImageMaxBytes, VideoMaxBytes: cfg.Media.VideoMaxBytes, Timeout: cfg.Media.UploadTimeout,
+		}
+		// One screen of photos would use up the API budget, so reading has its own.
+		mediaBudget := middleware.UserRateLimit(ratelimit.New(cfg.RateLimits.MediaPerMinute, cfg.RateLimits.MediaBurst))
+		media.Register(mux, authMiddleware, func(next http.Handler) http.Handler { return verifyIdentity(mediaBudget(next)) })
+	}
+
 	// Global Middleware chain: RequestLogger -> CORS -> Mux
 	var rootHandler http.Handler = mux
 	rootHandler = middleware.GlobalRateLimit(ratelimit.New(cfg.RateLimits.GlobalPerMinute, cfg.RateLimits.GlobalBurst), cfg.HealthEndpoint)(rootHandler)
@@ -234,5 +253,20 @@ func main() {
 		}
 
 		logger.Info("meowGram server gracefully stopped")
+	}
+}
+
+// checkImmich only reports: sharing starts to work as soon as Immich does.
+func checkImmich(photos *immich.Client, logger *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	major, err := photos.Check(ctx)
+	switch {
+	case err != nil:
+		logger.Warn("Photos and videos will fail until Immich answers", "error", err)
+	case major != 3 && major != 4:
+		logger.Warn("This Immich version was not checked with meowGram", "major", major)
+	default:
+		logger.Info("Photos and videos enabled", "immich_major", major)
 	}
 }

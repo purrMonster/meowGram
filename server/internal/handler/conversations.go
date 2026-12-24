@@ -57,7 +57,7 @@ func RegisterConversationRoutes(mux *http.ServeMux, conversations, principals st
 func ConversationBasicGuard(next http.Handler, conversations, principals string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		protected := false
-		for _, root := range []string{"/api/conversations", "/api/principals", conversations, principals} {
+		for _, root := range []string{"/api/conversations", "/api/principals", MediaPath, conversations, principals} {
 			if root != "" && (r.URL.Path == root || strings.HasPrefix(r.URL.Path, root+"/")) {
 				protected = true
 				break

@@ -3,7 +3,6 @@ package chat
 import (
 	"context"
 	"errors"
-	"meowgram/server/internal/model"
 	"meowgram/server/internal/repository"
 	"strings"
 	"time"
@@ -65,7 +64,7 @@ func (s *MessageService) sendIdempotent(ctx context.Context, p repository.SendPr
 	if err != nil {
 		return nil, err
 	}
-	if !result.Replay && !s.publisher.Publish(&model.WSMessage{Type: "chat", ID: result.Message.ID, SenderID: result.Message.SenderID, SenderKind: result.Message.SenderKind, Username: result.Message.Username, TextContent: result.Message.TextContent, CreatedAt: result.Message.CreatedAt, ChannelID: result.Message.ChannelID}) {
+	if !result.Replay && s.publish(result.Message) != nil {
 		// The durable response is still success; sync repairs delivery after a crash
 		// or stopped hub. Retrying must never create another message or publication.
 		return result, ErrBroadcastStopped
