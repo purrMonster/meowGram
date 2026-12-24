@@ -391,7 +391,7 @@ func TestConversationMigrationDeleteSemantics(t *testing.T) {
 	schemaExec(t, db, "DELETE FROM conversation_user_state WHERE channel_id IS NOT NULL; DELETE FROM conversation_members")
 	_, err := db.Exec("DELETE FROM conversations WHERE id=$1", schemaGroup)
 	var pg *pgconn.PgError
-	if !errors.As(err, &pg) || pg.Code != "23503" || pg.ConstraintName != "messages_channel_fkey" {
+	if !errors.As(err, &pg) || !refusedDelete(pg.Code) || pg.ConstraintName != "messages_channel_fkey" {
 		t.Fatalf("conversation history not protected: %v", err)
 	}
 	// Isolate membership references from pre-existing bot message/directory FKs.
@@ -399,11 +399,15 @@ func TestConversationMigrationDeleteSemantics(t *testing.T) {
 	schemaExec(t, db, "INSERT INTO bot_principals(id,username) VALUES($1,'membership-only')", onlyBot)
 	schemaExec(t, db, "INSERT INTO conversation_members(conversation_id,member_kind,bot_id) VALUES($1,'bot',$2)", schemaGroup2, onlyBot)
 	_, err = db.Exec("DELETE FROM bot_principals WHERE id=$1", onlyBot)
-	if !errors.As(err, &pg) || pg.Code != "23503" || pg.ConstraintName != "conversation_members_bot_fkey" {
+	if !errors.As(err, &pg) || !refusedDelete(pg.Code) || pg.ConstraintName != "conversation_members_bot_fkey" {
 		t.Fatalf("bot membership not protected: %v", err)
 	}
 	_, err = db.Exec("DELETE FROM conversations WHERE id=$1", schemaGroup2)
-	if !errors.As(err, &pg) || pg.Code != "23503" || pg.ConstraintName != "conversation_members_conversation_fkey" {
+	if !errors.As(err, &pg) || !refusedDelete(pg.Code) || pg.ConstraintName != "conversation_members_conversation_fkey" {
 		t.Fatalf("conversation membership not protected: %v", err)
 	}
 }
+
+// refusedDelete reports a delete stopped by ON DELETE RESTRICT: PostgreSQL 18
+// has a code of its own for it (23001), older versions use 23503.
+func refusedDelete(code string) bool { return code == "23001" || code == "23503" }

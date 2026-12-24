@@ -1821,6 +1821,9 @@ verify-legacy-decoder, verify-rollback, verify-bot-auth and verify-api-acceptanc
 and three people in Chromium through groups, photos, videos and an upgrade from the
 real 2.0.0 web app. [Matrix](docs/releases/release-2.1/verification-matrix.md).
 
+**PostgreSQL 18.7** (what the fleet runs; the tests here use 16): the server suites and
+`return_to_2.0.0.sql` pass on it too.
+
 **Fixed on the way:** the web server allowed browsers to keep an old app after an
 update; the web app ignored the iPhone's notch and home indicator; the design page
 `roadmap.html` contained the real domain (it remains in the history).
