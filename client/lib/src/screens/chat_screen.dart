@@ -253,7 +253,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               padding: const EdgeInsets.only(right: 4.0),
               child: BlocBuilder<ChatBloc, ChatState>(
                 builder: (context, state) {
-                  return ConnectionBadge(status: state.status);
+                  return ConnectionBadge(
+                    status: state.status,
+                    compact: !widget.isDesktop,
+                  );
                 },
               ),
             ),
@@ -468,6 +471,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                     onSendMessage: _sendMessage,
                     onSendPressed: _scrollToBottom,
                     controller: _draft,
+                    autofocus: widget.isDesktop,
                     place: conversation.isLounge
                         ? 'the lounge'
                         : conversation.title(currentSub),

@@ -1,6 +1,8 @@
 'use strict';
 
-const CACHE_NAME = 'meowgram-pwa-v1.0.0';
+// Changing the name deletes the older caches. Those before v3 can hold API
+// answers, so never go back to an old name.
+const CACHE_NAME = 'meowgram-pwa-v3';
 
 // Core assets to pre-cache during installation
 const PRECACHE_ASSETS = [
@@ -41,10 +43,21 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
+  const request = event.request;
+  const url = new URL(request.url);
 
-  // Ignore non-GET requests or WebSocket upgrades
-  if (event.request.method !== 'GET') {
+  // Only the app's own files are ever cached. Everything else, the API above
+  // all, goes straight to the network: a cached answer would be out of date, and
+  // would leave private messages on the device after sign-out. The server can
+  // rename its API paths, so this names what is an app file, not what isn't.
+  const isAppFile =
+    /\.(js|mjs|json|wasm|png|jpe?g|svg|ico|otf|ttf|woff2?|frag|bin|symbols)$/.test(url.pathname) &&
+    (url.origin === self.location.origin || url.hostname === 'www.gstatic.com');
+  if (
+    request.method !== 'GET' ||
+    request.headers.has('Authorization') ||
+    (request.mode !== 'navigate' && !isAppFile)
+  ) {
     return;
   }
 
@@ -90,10 +103,13 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(event.request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
+          const type = networkResponse?.headers.get('Content-Type') ?? '';
+          if (networkResponse?.status === 200 && type.startsWith('text/html')) {
             const responseToCache = networkResponse.clone();
             caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseToCache);
+              // One entry for every address: after sign-in the address holds a
+              // one-time code, which must not be kept.
+              cache.put('index.html', responseToCache);
             });
           }
           return networkResponse;

@@ -4,7 +4,14 @@ import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 class ConnectionBadge extends StatelessWidget {
   final SocketStatus status;
 
-  const ConnectionBadge({super.key, required this.status});
+  /// Only the icon, with the label as its tooltip.
+  final bool compact;
+
+  const ConnectionBadge({
+    super.key,
+    required this.status,
+    this.compact = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +42,10 @@ class ConnectionBadge extends StatelessWidget {
           Icons.pause_circle_outline_rounded,
         ),
     };
+
+    if (compact) {
+      return Tooltip(message: label, child: Icon(icon, size: 18, color: color));
+    }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

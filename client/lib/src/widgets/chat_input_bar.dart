@@ -14,6 +14,10 @@ class ChatInputBar extends StatefulWidget {
   /// Holds the text, for callers that keep drafts. The caller disposes it.
   final TextEditingController? controller;
 
+  /// Puts the cursor in the box when the chat opens. For screens with a real
+  /// keyboard only: on a phone it would cover the chat with the software one.
+  final bool autofocus;
+
   /// Who the message goes to, for the hint.
   final String place;
 
@@ -24,6 +28,7 @@ class ChatInputBar extends StatefulWidget {
     this.onSendPressed,
     this.controller,
     this.place = 'the lounge',
+    this.autofocus = false,
   });
 
   @override
@@ -123,6 +128,7 @@ class _ChatInputBarState extends State<ChatInputBar> {
                         child: TextField(
                           controller: _controller,
                           focusNode: _focusNode,
+                          autofocus: widget.autofocus,
                           minLines: 1,
                           maxLines: 4,
                           textInputAction: TextInputAction.send,

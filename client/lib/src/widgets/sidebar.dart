@@ -101,10 +101,9 @@ class Sidebar extends StatelessWidget {
                     ],
                   ),
                 ),
-                Flexible(
-                  child: ConnectionBadge(
-                    status: chatState?.status ?? SocketStatus.disconnected,
-                  ),
+                ConnectionBadge(
+                  status: chatState?.status ?? SocketStatus.disconnected,
+                  compact: true,
                 ),
               ],
             ),
