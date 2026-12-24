@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:meowgram_client/src/media/media_platform.dart';
 import 'package:meowgram_client/src/media/media_service.dart';
 import 'package:meowgram_client/src/models/chat_message.dart';
+import 'package:meowgram_client/src/theme/app_theme.dart';
 import 'package:meowgram_client/src/widgets/media_tile.dart';
 import 'package:video_player/video_player.dart';
 
@@ -41,7 +42,7 @@ class MediaViewerScreen extends StatelessWidget {
     final shared = message.media!;
     final time = DateFormat.yMMMd().add_jm().format(message.createdAt.toLocal());
     return Theme(
-      data: ThemeData.dark(useMaterial3: true),
+      data: AppTheme.dark,
       child: Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(
@@ -49,8 +50,8 @@ class MediaViewerScreen extends StatelessWidget {
           title: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(sender, style: const TextStyle(fontSize: 16)),
-              Text(time, style: const TextStyle(fontSize: 11)),
+              Text(sender),
+              Text(time, style: AppTheme.dark.textTheme.bodySmall),
             ],
           ),
           actions: [
@@ -292,7 +293,7 @@ class _VideoViewState extends State<VideoView> {
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
                 '${_clock(player.value.position)} / ${_clock(player.value.duration)}',
-                style: const TextStyle(fontSize: 12),
+                style: const TextStyle(fontSize: 13, fontFeatures: AppTheme.tabular),
               ),
             ),
           ],

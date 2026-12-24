@@ -3,9 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
-import 'package:meowgram_client/src/config/app_config.dart';
 import 'package:meowgram_client/src/media/media_service.dart';
 import 'package:meowgram_client/src/models/conversation.dart';
 import 'package:meowgram_client/src/screens/attach_screen.dart';
@@ -13,8 +13,9 @@ import 'package:meowgram_client/src/screens/conversation_details_screen.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/services/conversations_controller.dart';
 import 'package:meowgram_client/src/storage/local_message_repository.dart';
+import 'package:meowgram_client/src/theme/app_theme.dart';
 import 'package:meowgram_client/src/widgets/chat_input_bar.dart';
-import 'package:meowgram_client/src/widgets/connection_badge.dart';
+import 'package:meowgram_client/src/widgets/connection_banner.dart';
 import 'package:meowgram_client/src/widgets/message_bubble.dart';
 import 'package:meowgram_client/src/widgets/outgoing_list.dart';
 
@@ -150,9 +151,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
+      final duration = motion(context, const Duration(milliseconds: 250));
+      if (duration == Duration.zero) return _scrollController.jumpTo(0);
       _scrollController.animateTo(
         0,
-        duration: const Duration(milliseconds: 250),
+        duration: duration,
         curve: Curves.easeOutCubic,
       );
     });
@@ -211,318 +214,256 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   Widget _buildChat(BuildContext context) {
     final conversation = _conversation;
     final gone = widget.conversations?.selectedGone ?? false;
-    final elsewhere = widget.conversations?.unreadElsewhere ?? 0;
-    final theme = Theme.of(context);
-    final profile = widget.authController.userProfile;
-    final username = profile?.username ?? 'Whiskers';
-    final currentSub = profile?.sub ?? '';
+    final currentSub = widget.authController.userProfile?.sub ?? '';
 
     return BlocProvider.value(
       value: _chatBloc,
       child: Scaffold(
-        resizeToAvoidBottomInset: true,
         drawer: widget.drawer,
-        appBar: AppBar(
-          leading: widget.isDesktop
-              ? Padding(
-                  padding: const EdgeInsets.all(12.0),
-                  child: Icon(
-                    conversation.isLounge
-                        ? Icons.tag_rounded
-                        : Icons.lock_outline_rounded,
-                    color: theme.colorScheme.primary,
-                  ),
-                )
-              : (widget.drawer != null
-                  ? Builder(
-                      builder: (ctx) => IconButton(
-                        icon: Badge(
-                          isLabelVisible: elsewhere > 0,
-                          label: Text(elsewhere > 99 ? '99+' : '$elsewhere'),
-                          child: const Icon(Icons.menu_rounded),
-                        ),
-                        tooltip: 'Open chats',
-                        onPressed: () => Scaffold.of(ctx).openDrawer(),
+        appBar: _buildBar(conversation, currentSub, gone),
+        body: gone
+            ? _buildGone(Theme.of(context))
+            // The message box keeps clear of the bottom edge by itself, so that
+            // its colour reaches it.
+            : SafeArea(
+                top: false,
+                bottom: false,
+                child: Column(
+                  children: [
+                    BlocBuilder<ChatBloc, ChatState>(
+                      builder: (context, state) => ConnectionBanner(
+                        isConnected: state.isConnected,
+                        onRetry: _reconnect,
                       ),
-                    )
-                  : IconButton(
-                      icon: const Icon(Icons.arrow_back_rounded),
-                      tooltip: 'Back to Login',
-                      onPressed: () {
-                        _chatBloc.add(const ChatDisconnectRequested());
-                        context.go('/login');
-                      },
-                    )),
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                conversation.isLounge
-                    ? '# ${conversation.title(currentSub)}'
-                    : conversation.title(currentSub),
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+                    ),
+                    Expanded(child: _buildTimeline(conversation, currentSub)),
+                    if (widget.media != null)
+                      OutgoingList(media: widget.media!, channelId: _channelId),
+                    _buildInput(conversation, currentSub),
+                  ],
                 ),
-                overflow: TextOverflow.ellipsis,
               ),
-              Text(
-                conversation.isLounge
-                    ? 'Everyone on this server'
-                    : conversation.memberCount == 1
-                        ? 'Private · 1 member'
-                        : 'Private · ${conversation.memberCount} members',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontSize: 11,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+      ),
+    );
+  }
+
+  void _reconnect() => _chatBloc.add(
+        ChatConnectRequested(accessToken: widget.authController.accessToken),
+      );
+
+  PreferredSizeWidget _buildBar(
+    Conversation conversation,
+    String currentSub,
+    bool gone,
+  ) {
+    final elsewhere = widget.conversations?.unreadElsewhere ?? 0;
+    final hasDetails = widget.conversations?.groupsSupported ?? false;
+    final chat = ChatColors.of(context);
+    final text = Theme.of(context).textTheme;
+    final title = conversation.title(currentSub);
+    final who = conversation.isLounge
+        ? 'Everyone on this server'
+        : conversation.memberCount == 1
+            ? 'Private · 1 member'
+            : 'Private · ${conversation.memberCount} members';
+
+    final Widget? leading;
+    if (widget.isDesktop) {
+      leading = null;
+    } else if (widget.drawer != null) {
+      leading = Builder(
+        builder: (context) => IconButton(
+          icon: Badge(
+            isLabelVisible: elsewhere > 0,
+            backgroundColor: chat.onHeader,
+            textColor: chat.header,
+            label: Text(
+              elsewhere > 99 ? '99+' : '$elsewhere',
+              semanticsLabel: '$elsewhere unread in other chats',
+            ),
+            child: const Icon(Icons.menu_rounded),
           ),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: 4.0),
-              child: BlocBuilder<ChatBloc, ChatState>(
-                builder: (context, state) {
-                  return ConnectionBadge(
-                    status: state.status,
-                    compact: !widget.isDesktop,
-                  );
-                },
-              ),
+          tooltip: 'Open chats',
+          onPressed: () => Scaffold.of(context).openDrawer(),
+        ),
+      );
+    } else {
+      leading = IconButton(
+        icon: const Icon(Icons.arrow_back_rounded),
+        tooltip: 'Back to sign-in',
+        onPressed: () {
+          _chatBloc.add(const ChatDisconnectRequested());
+          context.go('/login');
+        },
+      );
+    }
+
+    return AppBar(
+      automaticallyImplyLeading: false,
+      leading: leading,
+      titleSpacing: widget.isDesktop ? 20 : 4,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            conversation.isLounge ? '# $title' : title,
+            overflow: TextOverflow.ellipsis,
+          ),
+          BlocBuilder<ChatBloc, ChatState>(
+            builder: (context, state) => Text(
+              state.isConnected || gone ? who : 'Connecting…',
+              style: text.bodySmall!.copyWith(color: chat.onHeaderMuted),
+              overflow: TextOverflow.ellipsis,
             ),
-            IconButton(
-              icon: const Icon(Icons.refresh_rounded, size: 20),
-              tooltip: 'Reconnect WebSocket',
-              onPressed: () {
-                _chatBloc.add(
-                  ChatConnectRequested(
-                    accessToken: widget.authController.accessToken,
+          ),
+        ],
+      ),
+      actions: [
+        if (hasDetails)
+          IconButton(
+            icon: const Icon(Icons.info_outline_rounded),
+            tooltip:
+                conversation.isLounge ? 'Lounge settings' : 'Members and settings',
+            onPressed: gone ? null : _openDetails,
+          ),
+        if (!widget.isDesktop && widget.drawer == null)
+          IconButton(
+            icon: const Icon(Icons.logout_rounded),
+            tooltip: 'Sign out',
+            onPressed: () {
+              _chatBloc.add(const ChatDisconnectRequested());
+              widget.authController.logout();
+            },
+          ),
+        const SizedBox(width: 4),
+      ],
+    );
+  }
+
+  Widget _buildTimeline(Conversation conversation, String currentSub) {
+    return BlocConsumer<ChatBloc, ChatState>(
+      listener: (context, state) {
+        if (state.messages.isEmpty) return;
+        final newest = state.messages.last;
+        if (newest.id == _newestShown) return;
+        _newestShown = newest.id;
+        // Don't pull someone away from older messages.
+        if (_atBottom || newest.isFromSelf(currentSub)) {
+          _scrollToBottom();
+        }
+        _markRead();
+      },
+      builder: (context, state) {
+        final messages = state.messages;
+        if (messages.isEmpty) {
+          return state.isCacheChecked
+              ? _buildEmpty(conversation, state.isConnected)
+              : const SizedBox.shrink();
+        }
+        return ListView.builder(
+          controller: _scrollController,
+          reverse: true,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          itemCount: messages.length,
+          itemBuilder: (context, index) {
+            final i = messages.length - 1 - index;
+            final message = messages[i];
+            final before = i > 0 ? messages[i - 1] : null;
+            final after = i + 1 < messages.length ? messages[i + 1] : null;
+            final bubble = MessageBubble(
+              message: message,
+              currentSub: currentSub,
+              media: widget.media,
+              startsRun: before == null || !_sameRun(before, message),
+              endsRun: after == null || !_sameRun(message, after),
+            );
+            if (before != null && _sameDay(before, message)) return bubble;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [_DayLabel(message.createdAt.toLocal()), bubble],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  static bool _sameDay(ChatMessage a, ChatMessage b) =>
+      DateUtils.isSameDay(a.createdAt.toLocal(), b.createdAt.toLocal());
+
+  /// Whether [b] directly continues what the sender of [a] was saying.
+  static bool _sameRun(ChatMessage a, ChatMessage b) {
+    bool isTalk(ChatMessage m) => !m.isSystem && !m.isError;
+    return isTalk(a) &&
+        isTalk(b) &&
+        a.senderId == b.senderId &&
+        a.senderKind == b.senderKind &&
+        a.username == b.username &&
+        _sameDay(a, b) &&
+        b.createdAt.difference(a.createdAt).abs() < const Duration(minutes: 5);
+  }
+
+  Widget _buildEmpty(Conversation conversation, bool isConnected) {
+    final theme = Theme.of(context);
+    final username = widget.authController.userProfile?.username ?? 'Whiskers';
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          children: [
+            Icon(Icons.pets_rounded, size: 48, color: theme.colorScheme.primary),
+            const SizedBox(height: 16),
+            Text('No messages yet', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text(
+              conversation.isLounge
+                  ? 'Everyone on this server can read the lounge.'
+                  : 'Only members can read this group.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium!
+                  .copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 24),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final (label, words) in [
+                  ('Meow! 🐾', 'Meow from @$username! 🐾'),
+                  ('Purr… 😺', 'Purr… 😺'),
+                  ('Cat treats please! 🐟', 'Cat treats please! 🐟'),
+                ])
+                  ActionChip(
+                    label: Text(label),
+                    onPressed: isConnected ? () => _sendMessage(words) : null,
                   ),
-                );
-              },
+              ],
             ),
-            if (widget.conversations?.groupsSupported ?? false)
-              IconButton(
-                icon: const Icon(Icons.info_outline_rounded, size: 20),
-                tooltip: conversation.isLounge
-                    ? 'Lounge settings'
-                    : 'Members and settings',
-                onPressed: gone ? null : _openDetails,
-              ),
-            if (!widget.isDesktop && widget.drawer == null)
-              IconButton(
-                icon: const Icon(Icons.logout_rounded, size: 20),
-                tooltip: 'Logout session',
-                onPressed: () {
-                  _chatBloc.add(const ChatDisconnectRequested());
-                  widget.authController.logout();
-                },
-              ),
           ],
         ),
-        body: gone ? _buildGone(theme) : SafeArea(
-          top: false,
-          bottom: true,
-          child: Column(
-            children: [
-              // Connection & Offline Cache Status Banner
-              BlocBuilder<ChatBloc, ChatState>(
-                builder: (context, state) {
-                  // Never render the access token: connectedUrl is redacted and
-                  // the fallback is the bare endpoint.
-                  final target = state.connectedUrl ?? AppConfig.wsBaseUrl;
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 6),
-                    color: theme.colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.4),
-                    child: Row(
-                      children: [
-                        Icon(
-                          state.isLoadedFromCache
-                              ? Icons.offline_bolt_outlined
-                              : Icons.lock_outline_rounded,
-                          size: 15,
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            state.isLoadedFromCache && !state.isConnected
-                                ? 'Loaded from local cache (offline)'
-                                : 'Endpoint: $target',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontFamily: 'monospace',
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
+      ),
+    );
+  }
 
-              // Chat Messages Stream & Timeline
-              Expanded(
-                child: BlocConsumer<ChatBloc, ChatState>(
-                  listener: (context, state) {
-                    if (state.messages.isEmpty) return;
-                    final newest = state.messages.last;
-                    if (newest.id == _newestShown) return;
-                    _newestShown = newest.id;
-                    // Don't pull someone away from older messages.
-                    if (_atBottom || newest.isFromSelf(currentSub)) {
-                      _scrollToBottom();
-                    }
-                    _markRead();
-                  },
-                  builder: (context, state) {
-                    final messages = state.messages;
-
-                    if (messages.isEmpty && !state.isCacheChecked) {
-                      return const SizedBox.shrink();
-                    }
-                    if (messages.isEmpty) {
-                      return Center(
-                        child: SingleChildScrollView(
-                          padding: const EdgeInsets.all(32.0),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.chat_bubble_outline_rounded,
-                                size: 56,
-                                color:
-                                    theme.colorScheme.outline.withValues(alpha: 0.5),
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                'No messages yet',
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                conversation.isLounge
-                                    ? 'Everyone on this server can read the lounge.\nSend the first meow!'
-                                    : 'Only members can read this group.\nSend the first meow!',
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                              Wrap(
-                                spacing: 8,
-                                children: [
-                                  ActionChip(
-                                    avatar: const Icon(Icons.pets_rounded,
-                                        size: 16),
-                                    label: const Text('Meow! 🐾'),
-                                    onPressed: () => _sendMessage(
-                                        'Meow from @$username! 🐾'),
-                                  ),
-                                  ActionChip(
-                                    avatar: const Icon(Icons.favorite_rounded,
-                                        size: 16),
-                                    label: const Text('Purr... 😺'),
-                                    onPressed: () =>
-                                        _sendMessage('Purr... 😺'),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
-
-                    return ListView.builder(
-                      controller: _scrollController,
-                      reverse: true,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8.0,
-                        vertical: 12.0,
-                      ),
-                      itemCount: messages.length,
-                      itemBuilder: (context, index) {
-                        final msg = messages[messages.length - 1 - index];
-                        return MessageBubble(
-                          message: msg,
-                          currentSub: currentSub,
-                          media: widget.media,
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-
-              if (widget.media != null)
-                OutgoingList(media: widget.media!, channelId: _channelId),
-
-              // Quick suggestion action chips
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 16.0, vertical: 4.0),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      ActionChip(
-                        avatar: const Icon(Icons.pets, size: 14),
-                        label: const Text('Purr... 😺',
-                            style: TextStyle(fontSize: 12)),
-                        onPressed: () => _sendMessage('Purr... 😺'),
-                      ),
-                      const SizedBox(width: 8),
-                      ActionChip(
-                        avatar: const Icon(Icons.favorite, size: 14),
-                        label: const Text('Cat treats please! 🐟',
-                            style: TextStyle(fontSize: 12)),
-                        onPressed: () => _sendMessage('Cat treats please! 🐟'),
-                      ),
-                      const SizedBox(width: 8),
-                      ActionChip(
-                        avatar: const Icon(Icons.celebration, size: 14),
-                        label: const Text('Happy Caturday! 🐱',
-                            style: TextStyle(fontSize: 12)),
-                        onPressed: () => _sendMessage('Happy Caturday! 🐱'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-              // Responsive Chat Input Bar with mobile software keyboard handling
-              ListenableBuilder(
-                listenable: widget.media ?? const AlwaysStoppedAnimation(null),
-                builder: (context, _) => BlocBuilder<ChatBloc, ChatState>(
-                  builder: (context, state) {
-                    final place = conversation.isLounge
-                        ? 'the lounge'
-                        : conversation.title(currentSub);
-                    return ChatInputBar(
-                      isConnected: state.isConnected,
-                      onSendMessage: _sendMessage,
-                      onSendPressed: _scrollToBottom,
-                      controller: _draft,
-                      autofocus: widget.isDesktop,
-                      place: place,
-                      onAttach: widget.media?.settings == null
-                          ? null
-                          : () => _attach(place),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
+  Widget _buildInput(Conversation conversation, String currentSub) {
+    final place = conversation.isLounge
+        ? 'the lounge'
+        : conversation.title(currentSub);
+    return ListenableBuilder(
+      listenable: widget.media ?? const AlwaysStoppedAnimation(null),
+      builder: (context, _) => BlocBuilder<ChatBloc, ChatState>(
+        builder: (context, state) => ChatInputBar(
+          isConnected: state.isConnected,
+          onSendMessage: _sendMessage,
+          onSendPressed: _scrollToBottom,
+          controller: _draft,
+          autofocus: widget.isDesktop,
+          place: place,
+          onAttach:
+              widget.media?.settings == null ? null : () => _attach(place),
         ),
       ),
     );
@@ -538,13 +479,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           children: [
             Icon(
               Icons.lock_outline_rounded,
-              size: 56,
-              color: theme.colorScheme.outline,
+              size: 48,
+              color: theme.colorScheme.primary,
             ),
             const SizedBox(height: 16),
             Text(
               'You’re no longer in this group',
-              style: theme.textTheme.titleMedium,
+              style: theme.textTheme.titleLarge,
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
@@ -565,6 +506,35 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// "Today", "Yesterday" or the date, above the first message of a day.
+class _DayLabel extends StatelessWidget {
+  final DateTime day;
+
+  const _DayLabel(this.day);
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final yesterday = DateTime(now.year, now.month, now.day - 1);
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 20, bottom: 4),
+      child: Text(
+        DateUtils.isSameDay(day, now)
+            ? 'Today'
+            : DateUtils.isSameDay(day, yesterday)
+                ? 'Yesterday'
+                : day.year == now.year
+                    ? DateFormat.MMMMEEEEd().format(day)
+                    : DateFormat.yMMMMd().format(day),
+        textAlign: TextAlign.center,
+        style: theme.textTheme.labelMedium!
+            .copyWith(color: theme.colorScheme.onSurfaceVariant),
       ),
     );
   }

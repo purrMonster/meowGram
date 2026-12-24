@@ -176,6 +176,7 @@ class _ConversationDetailsScreenState extends State<ConversationDetailsScreen> {
             ),
           ),
           body: SafeArea(
+            bottom: false,
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 640),
@@ -193,7 +194,10 @@ class _ConversationDetailsScreenState extends State<ConversationDetailsScreen> {
   Widget _buildSettings(Conversation conversation) {
     final colors = Theme.of(context).colorScheme;
     return ListView(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: EdgeInsets.only(
+        top: 12,
+        bottom: 12 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         SwitchListTile(
           secondary: const Icon(Icons.notifications_off_outlined),
@@ -208,7 +212,7 @@ class _ConversationDetailsScreenState extends State<ConversationDetailsScreen> {
         ),
         if (!conversation.isLounge) ...[
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
             child: ValueListenableBuilder(
               valueListenable: _name,
               builder: (context, value, _) {
@@ -220,7 +224,6 @@ class _ConversationDetailsScreenState extends State<ConversationDetailsScreen> {
                   decoration: InputDecoration(
                     labelText: 'Group name',
                     helperText: 'Leave empty to show the members instead.',
-                    border: const OutlineInputBorder(),
                     counterText: '',
                     suffixIcon: changed
                         ? IconButton(
@@ -243,7 +246,7 @@ class _ConversationDetailsScreenState extends State<ConversationDetailsScreen> {
               style: Theme.of(context).textTheme.titleSmall,
             ),
             trailing: TextButton.icon(
-              icon: const Icon(Icons.person_add_alt_rounded, size: 18),
+              icon: const Icon(Icons.person_add_alt_rounded, size: 20),
               label: const Text('Add'),
               onPressed: _busy || _members == null ? null : _add,
             ),
@@ -280,12 +283,15 @@ class _ConversationDetailsScreenState extends State<ConversationDetailsScreen> {
                         onPressed: _busy ? null : () => _remove(person),
                       ),
               ),
-          const Divider(),
+          const Divider(height: 25),
           ListTile(
             leading: Icon(Icons.logout_rounded, color: colors.error),
             title: Text(
               'Leave group',
-              style: TextStyle(color: colors.error),
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyLarge!
+                  .copyWith(color: colors.error),
             ),
             onTap: _busy ? null : _leave,
           ),

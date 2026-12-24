@@ -11,9 +11,9 @@ void main() {
     await app.pump(tester, size: const Size(800, 800));
 
     expect(find.byType(Sidebar), findsOneWidget);
-    expect(find.text('CHATS'), findsOneWidget);
+    expect(find.text('Chats'), findsOneWidget);
     expect(find.text('# general-lounge'), findsWidgets);
-    expect(find.text('IN THE LOUNGE', skipOffstage: false), findsOneWidget);
+    expect(find.text('In the lounge', skipOffstage: false), findsOneWidget);
     expect(find.byType(ChatScreen), findsOneWidget);
     expect(find.byIcon(Icons.menu_rounded), findsNothing);
     await app.close(tester);

@@ -115,6 +115,7 @@ class MediaService extends ChangeNotifier {
         thumbnails = thumbnails ?? ThumbnailCache.memory();
 
   MediaSettings? _settings;
+  String? _alertsPath;
   bool _disposed = false;
   bool _sending = false;
   final List<OutgoingMedia> _outgoing = [];
@@ -125,6 +126,10 @@ class MediaService extends ChangeNotifier {
 
   /// Null while unknown, and when the server doesn't offer sharing.
   MediaSettings? get settings => _settings;
+
+  /// Where people set up alerts in the ntfy app. Comes in the same answer as
+  /// [settings]; null when the server doesn't offer them.
+  String? get alertsPath => _alertsPath;
 
   /// The person's own photos and videos, once the server has posted them.
   Stream<ChatMessage> get posted => _posted.stream;
@@ -142,6 +147,9 @@ class MediaService extends ChangeNotifier {
       final body = jsonDecode(utf8.decode(response.bodyBytes));
       if (body is! Map) return;
       _settings = MediaSettings.fromJson(body['media']);
+      final alerts = body['alerts_path'];
+      _alertsPath =
+          alerts is String && alerts.startsWith('/') ? alerts : null;
       notifyListeners();
     } catch (_) {
       // Offline: sharing needs the server anyway.

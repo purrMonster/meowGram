@@ -87,7 +87,6 @@ class _PeoplePickerState extends State<PeoplePicker> {
             decoration: const InputDecoration(
               labelText: 'Find people and bots',
               prefixIcon: Icon(Icons.search_rounded),
-              border: OutlineInputBorder(),
               counterText: '',
             ),
             onChanged: _onChanged,
@@ -99,7 +98,13 @@ class _PeoplePickerState extends State<PeoplePicker> {
                   alignment: Alignment.topCenter,
                   child: Padding(
                     padding: const EdgeInsets.all(24),
-                    child: Text(note, textAlign: TextAlign.center),
+                    child: Text(
+                      note,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
                 )
               : ListView(
@@ -109,8 +114,9 @@ class _PeoplePickerState extends State<PeoplePicker> {
                         leading: PrincipalAvatar(person),
                         title: Text(person.displayName),
                         trailing: widget.selected.contains(person)
-                            ? const Icon(
+                            ? Icon(
                                 Icons.check_circle_rounded,
+                                color: Theme.of(context).colorScheme.primary,
                                 semanticLabel: 'Selected',
                               )
                             : null,
@@ -132,11 +138,17 @@ class PrincipalAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final label = principal.label;
+    final colors = Theme.of(context).colorScheme;
     return CircleAvatar(
       radius: 18,
+      backgroundColor: colors.surfaceContainerHighest,
+      foregroundColor: colors.onSurface,
       child: principal.isBot
-          ? const Icon(Icons.smart_toy_outlined, size: 18)
-          : Text(label.isEmpty ? '?' : label.characters.first.toUpperCase()),
+          ? const Icon(Icons.smart_toy_outlined, size: 20)
+          : Text(
+              label.isEmpty ? '?' : label.characters.first.toUpperCase(),
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
     );
   }
 }

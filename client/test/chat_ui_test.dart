@@ -233,7 +233,8 @@ void main() {
       expect(find.text('My own message'), findsOneWidget);
       // Sender label should be omitted for self to reduce noise
       expect(find.text('@whiskers'), findsNothing);
-      expect(find.byIcon(Icons.done_all_rounded), findsOneWidget);
+      // Nothing tells the app who has read it, so it must not claim so.
+      expect(find.byIcon(Icons.done_all_rounded), findsNothing);
 
       final align = tester.widget<Align>(find.byType(Align));
       expect(align.alignment, equals(Alignment.centerRight));
@@ -350,7 +351,7 @@ void main() {
 
       expect(find.text('# general-lounge'), findsOneWidget);
       expect(find.byType(ChatInputBar), findsOneWidget);
-      expect(find.text('Purr... 😺'), findsWidgets);
+      expect(find.text('Purr… 😺'), findsWidgets);
 
       // Emit a message via socket service
       fakeService.emitMessage(

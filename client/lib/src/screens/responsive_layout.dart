@@ -5,8 +5,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
 import 'package:meowgram_client/src/media/media_service.dart';
+import 'package:meowgram_client/src/screens/alerts_screen.dart';
 import 'package:meowgram_client/src/screens/chat_screen.dart';
 import 'package:meowgram_client/src/screens/new_chat_screen.dart';
+import 'package:meowgram_client/src/services/alerts_api.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/services/conversations_controller.dart';
 import 'package:meowgram_client/src/services/notification_service.dart';
@@ -209,6 +211,17 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
         ),
       );
 
+  Future<void> _openAlerts() => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => AlertsScreen(
+            api: AlertsApi(
+              path: _media.alertsPath!,
+              tokenProvider: () => widget.authController.accessToken,
+            ),
+          ),
+        ),
+      );
+
   Widget _sidebar({required bool inDrawer}) {
     void closing(VoidCallback action) {
       if (inDrawer) Navigator.of(context).pop();
@@ -216,7 +229,7 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
     }
 
     return ListenableBuilder(
-      listenable: _conversations,
+      listenable: Listenable.merge([_conversations, _media]),
       builder: (context, _) => Sidebar(
         authController: widget.authController,
         conversations: _conversations.conversations,
@@ -226,6 +239,8 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
         onNewChat: _conversations.groupsSupported
             ? () => closing(_newChat)
             : null,
+        onAlerts:
+            _media.alertsPath == null ? null : () => closing(_openAlerts),
         onLogoutPressed: () => closing(_logout),
       ),
     );
@@ -249,7 +264,7 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
             isDesktop: isDesktop,
             drawer: isDesktop
                 ? null
-                : Drawer(child: SafeArea(child: _sidebar(inDrawer: true))),
+                : Drawer(child: _sidebar(inDrawer: true)),
           );
           if (!isDesktop) return chat;
           return Scaffold(

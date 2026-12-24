@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:meowgram_client/src/media/media_service.dart';
 import 'package:meowgram_client/src/models/chat_message.dart';
 import 'package:meowgram_client/src/screens/media_viewer_screen.dart';
+import 'package:meowgram_client/src/theme/app_theme.dart';
 
 /// The picture of a photo or video message. Opens it in full when tapped.
 class MediaTile extends StatelessWidget {
@@ -30,7 +31,7 @@ class MediaTile extends StatelessWidget {
           image: true,
           label: '${isVideo ? 'Video' : 'Photo'} from $sender',
           child: InkWell(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(Corners.bubble - 4),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 fullscreenDialog: true,
@@ -42,7 +43,7 @@ class MediaTile extends StatelessWidget {
               ),
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(Corners.bubble - 4),
               // Always the same size, so nothing jumps when pictures arrive.
               child: SizedBox.square(
                 dimension: side,
@@ -177,7 +178,7 @@ class _ProgressivePictureState extends State<ProgressivePicture> {
                 Text(
                   text,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: colors.onSurfaceVariant),
+                  style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant),
                 ),
                 if (retry)
                   TextButton(onPressed: _load, child: const Text('Try again')),

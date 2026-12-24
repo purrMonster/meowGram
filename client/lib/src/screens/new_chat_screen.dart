@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:meowgram_client/src/models/conversation.dart';
 import 'package:meowgram_client/src/services/conversation_api.dart';
 import 'package:meowgram_client/src/services/conversations_controller.dart';
+import 'package:meowgram_client/src/theme/app_theme.dart';
 import 'package:meowgram_client/src/widgets/people_picker.dart';
 
 /// Picks people and bots, and starts a chat with them.
@@ -58,6 +59,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final chat = ChatColors.of(context);
     return Scaffold(
       appBar: AppBar(
         title: const Text('New chat'),
@@ -66,6 +68,14 @@ class _NewChatScreenState extends State<NewChatScreen> {
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton(
               onPressed: _selected.isEmpty || _busy ? null : _start,
+              // The usual button colour is too close to the bar's.
+              style: FilledButton.styleFrom(
+                backgroundColor: chat.onHeader,
+                foregroundColor: chat.header,
+                disabledBackgroundColor: chat.onHeader.withValues(alpha: 0.12),
+                disabledForegroundColor: chat.onHeaderMuted,
+                minimumSize: const Size(48, 44),
+              ),
               child: Text(_isNamed ? 'Create group' : 'Start chat'),
             ),
           ),
@@ -87,7 +97,6 @@ class _NewChatScreenState extends State<NewChatScreen> {
                       helperText:
                           'Without a name, you go back to your existing chat with the same people.',
                       helperMaxLines: 2,
-                      border: OutlineInputBorder(),
                       counterText: '',
                     ),
                     onChanged: (_) => setState(() {}),

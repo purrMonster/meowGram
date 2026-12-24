@@ -1,15 +1,13 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:meowgram_client/src/media/media_service.dart';
 import 'package:meowgram_client/src/models/chat_message.dart';
+import 'package:meowgram_client/src/theme/app_theme.dart';
 import 'package:meowgram_client/src/widgets/media_tile.dart';
 
-/// Renders a single chat message bubble conforming to meowGram styling rules.
-///
-/// Features:
-/// - Current user's messages align to the right with a distinct primary color.
-/// - Other users' messages align to the left with secondary/surface-container background and sender label.
-/// - System notices (joins, leaves) render as centered, subtle cat-themed pills.
-/// - Error frames render with warning accents.
+/// One entry of the timeline: a message, a notice such as someone joining, or
+/// an error from the server.
 class MessageBubble extends StatelessWidget {
   final ChatMessage message;
   final String? currentSub;
@@ -17,216 +15,144 @@ class MessageBubble extends StatelessWidget {
   /// Loads photos and videos. Without it they appear as text.
   final MediaService? media;
 
+  /// Whether this is the first or last of several messages one person sent in
+  /// a row. Only the first carries the name.
+  final bool startsRun;
+  final bool endsRun;
+
   const MessageBubble({
     super.key,
     required this.message,
     this.currentSub,
     this.media,
+    this.startsRun = true,
+    this.endsRun = true,
   });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    if (message.isSystem || message.isError) return _notice(context);
 
-    // 1. System Notices (User joined, user left)
-    if (message.isSystem) {
-      return Center(
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 6.0, horizontal: 16.0),
-          padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(16.0),
-            border: Border.all(
-              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.pets_rounded,
-                size: 14,
-                color: theme.colorScheme.primary.withValues(alpha: 0.8),
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  message.textContent,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontStyle: FontStyle.italic,
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontSize: 12,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    // 2. Server Error Notifications
-    if (message.isError) {
-      return Center(
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 6.0, horizontal: 16.0),
-          padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.errorContainer.withValues(alpha: 0.8),
-            borderRadius: BorderRadius.circular(12.0),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.warning_amber_rounded,
-                  size: 16, color: theme.colorScheme.onErrorContainer),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  message.textContent,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: theme.colorScheme.onErrorContainer,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    // 3. Chat / History Messages
+    final text = Theme.of(context).textTheme;
+    final chat = ChatColors.of(context);
+    final colors = Theme.of(context).colorScheme;
     final isSelf = message.isFromSelf(currentSub);
-    final maxWidth = MediaQuery.of(context).size.width * 0.78;
-
-    final bubbleBg = isSelf
-        ? theme.colorScheme.primary
-        : theme.colorScheme.surfaceContainerHighest;
-
-    final textColor = isSelf
-        ? theme.colorScheme.onPrimary
-        : theme.colorScheme.onSurface;
-
-    final subTextColor = isSelf
-        ? theme.colorScheme.onPrimary.withValues(alpha: 0.75)
-        : theme.colorScheme.onSurfaceVariant;
-
-    final displayName = isSelf
+    final name = isSelf
         ? 'You'
         : (message.username != null && message.username!.isNotEmpty
             ? '@${message.username}'
             : (message.senderId != null ? '@${message.senderId}' : 'Guest'));
-
     final shared = media == null ? null : message.media;
-    final text = shared?.caption ?? message.textContent;
+    final words = shared?.caption ?? message.textContent;
+    final foreground = isSelf ? chat.onOwnBubble : colors.onSurface;
+
+    const round = Radius.circular(Corners.bubble);
+    final tail = endsRun ? const Radius.circular(5) : round;
 
     return Align(
       alignment: isSelf ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4.0, horizontal: 12.0),
-        constraints: BoxConstraints(maxWidth: maxWidth),
-        child: Column(
-          crossAxisAlignment:
-              isSelf ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-          children: [
-            // Sender name (only for peer messages to reduce visual noise for self)
-            if (!isSelf)
-              Padding(
-                padding: const EdgeInsets.only(left: 6.0, bottom: 2.0),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+      child: Padding(
+        padding: EdgeInsets.only(top: startsRun ? 10 : 2),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: min(MediaQuery.sizeOf(context).width * 0.8, 520),
+          ),
+          child: Column(
+            crossAxisAlignment:
+                isSelf ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            children: [
+              if (!isSelf && startsRun)
+                Padding(
+                  padding: const EdgeInsets.only(left: 12, bottom: 4),
+                  child: Text(
+                    message.senderKind == 'bot' ? '$name · Bot' : name,
+                    style: text.labelMedium!.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: colors.primary,
+                    ),
+                  ),
+                ),
+              Container(
+                padding: shared != null
+                    ? const EdgeInsets.fromLTRB(4, 4, 4, 8)
+                    : const EdgeInsets.fromLTRB(14, 9, 14, 8),
+                decoration: BoxDecoration(
+                  color: isSelf ? chat.ownBubble : chat.peerBubble,
+                  borderRadius: BorderRadius.only(
+                    topLeft: round,
+                    topRight: round,
+                    bottomLeft: isSelf ? round : tail,
+                    bottomRight: isSelf ? tail : round,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment:
+                      isSelf ? CrossAxisAlignment.end : CrossAxisAlignment.start,
                   children: [
-                    Icon(
-                      Icons.pets_rounded,
-                      size: 11,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      message.senderKind == 'bot'
-                          ? '$displayName · Bot'
-                          : displayName,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.primary,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // Chat Bubble Container
-            Container(
-              padding: shared != null
-                  ? const EdgeInsets.fromLTRB(6, 6, 6, 10)
-                  : const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
-              decoration: BoxDecoration(
-                color: bubbleBg,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(18),
-                  topRight: const Radius.circular(18),
-                  bottomLeft: Radius.circular(isSelf ? 18 : 4),
-                  bottomRight: Radius.circular(isSelf ? 4 : 18),
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment:
-                    isSelf ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                children: [
-                  if (shared != null) ...[
-                    MediaTile(
-                      message: message,
-                      media: media!,
-                      sender: displayName,
-                    ),
-                    if (text.isNotEmpty) const SizedBox(height: 8),
-                  ],
-                  if (text.isNotEmpty)
-                    SelectableText(
-                      text,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        color: textColor,
-                        height: 1.35,
-                      ),
-                    ),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        message.formattedTime,
-                        style: TextStyle(
-                          fontSize: 10,
-                          color: subTextColor,
-                        ),
-                      ),
-                      if (isSelf) ...[
-                        const SizedBox(width: 4),
-                        Icon(
-                          Icons.done_all_rounded,
-                          size: 12,
-                          color: subTextColor,
-                        ),
-                      ],
+                    if (shared != null) ...[
+                      MediaTile(message: message, media: media!, sender: name),
+                      if (words.isNotEmpty) const SizedBox(height: 8),
                     ],
-                  ),
-                ],
+                    if (words.isNotEmpty)
+                      Padding(
+                        padding: _besidePicture(shared != null),
+                        // Selectable, and read aloud by screen readers.
+                        child: SelectionArea(
+                          child: Text(
+                            words,
+                            style: text.bodyLarge!.copyWith(color: foreground),
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 2),
+                    Padding(
+                      padding: _besidePicture(shared != null),
+                      child: Text(
+                        message.formattedTime,
+                        style: text.labelSmall!.copyWith(
+                          color: isSelf
+                              ? chat.ownBubbleMuted
+                              : colors.onSurfaceVariant,
+                          fontFeatures: AppTheme.tabular,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Text under a picture keeps clear of the bubble's corners.
+  static EdgeInsets _besidePicture(bool hasPicture) =>
+      EdgeInsets.symmetric(horizontal: hasPicture ? 10 : 0);
+
+  Widget _notice(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final error = message.isError;
+    return Center(
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(24, 12, 24, 4),
+        padding: error
+            ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
+            : EdgeInsets.zero,
+        decoration: error
+            ? BoxDecoration(
+                color: colors.errorContainer,
+                borderRadius: BorderRadius.circular(Corners.control),
+              )
+            : null,
+        child: Text(
+          message.textContent,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall!.copyWith(
+            color: error ? colors.onErrorContainer : colors.onSurfaceVariant,
+          ),
         ),
       ),
     );

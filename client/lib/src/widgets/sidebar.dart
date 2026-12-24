@@ -4,10 +4,11 @@ import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
 import 'package:meowgram_client/src/models/conversation.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
-import 'package:meowgram_client/src/widgets/connection_badge.dart';
+import 'package:meowgram_client/src/theme/app_theme.dart';
 import 'package:meowgram_client/src/widgets/meowgram_logo.dart';
 
-/// Desktop & Tablet sidebar displaying conversations, who is online, and user profile status.
+/// Every conversation, who is connected to the open one, and the account. A
+/// column beside the chat on wide screens, a drawer on phones.
 class Sidebar extends StatelessWidget {
   final AuthController authController;
   final List<Conversation> conversations;
@@ -16,6 +17,9 @@ class Sidebar extends StatelessWidget {
 
   /// Null hides the button (the server has no groups).
   final VoidCallback? onNewChat;
+
+  /// Null hides the button (the server sends no alerts).
+  final VoidCallback? onAlerts;
 
   /// The list and badges are from before the connection was lost.
   final bool isStale;
@@ -30,6 +34,7 @@ class Sidebar extends StatelessWidget {
     this.selectedChannel,
     this.onSelected,
     this.onNewChat,
+    this.onAlerts,
     this.isStale = false,
     this.onLogoutPressed,
     this.activeUsers,
@@ -39,114 +44,51 @@ class Sidebar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final profile = authController.userProfile;
-    final username = profile?.username ?? 'Whiskers';
-    final sub = profile?.sub ?? '';
+    final colors = theme.colorScheme;
+    final note =
+        theme.textTheme.bodySmall!.copyWith(color: colors.onSurfaceVariant);
+    final sub = authController.userProfile?.sub ?? '';
 
-    // Dynamically retrieve presence roster from ChatBloc if available
+    // Take the roster from the ChatBloc if there is one.
     ChatState? chatState;
     try {
       chatState = context.watch<ChatBloc>().state;
     } catch (_) {}
-
-    final presenceList = activeUsers ?? chatState?.activeUsers ?? const <UserPresence>[];
-    final isLoading = isPresenceLoading ?? (chatState == null ? false : chatState.isPresenceLoading);
-    final onlineCount = presenceList.where((u) => u.isOnline).length;
+    final people =
+        activeUsers ?? chatState?.activeUsers ?? const <UserPresence>[];
+    final isLoading =
+        isPresenceLoading ?? chatState?.isPresenceLoading ?? false;
+    final online = people.where((u) => u.isOnline).length;
 
     return Container(
-      width: 270,
+      width: 320,
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
-        border: Border(
-          right: BorderSide(
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
-          ),
-        ),
+        color: colors.surfaceContainerLow,
+        border: Border(right: BorderSide(color: colors.outlineVariant)),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 1. Lounge Brand Header
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
-                ),
-              ),
-            ),
-            child: Row(
-              children: [
-                const MeowGramLogo(size: 36),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'meowGram',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                      Text(
-                        'Lounge and groups',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                ConnectionBadge(
-                  status: chatState?.status ?? SocketStatus.disconnected,
-                  compact: true,
-                ),
-              ],
-            ),
-          ),
-
-          // 2. Chat Rooms Section
+          _header(context),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 8.0),
+              padding: const EdgeInsets.symmetric(vertical: 8),
               children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 16.0, right: 8.0),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'CHATS',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                            letterSpacing: 1.0,
-                          ),
-                        ),
-                      ),
-                      if (onNewChat != null)
-                        IconButton(
-                          icon: const Icon(Icons.add_rounded, size: 20),
+                _SectionTitle(
+                  'Chats',
+                  trailing: onNewChat == null
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.add_rounded),
                           tooltip: 'New chat',
+                          color: colors.primary,
                           onPressed: onNewChat,
                         ),
-                    ],
-                  ),
                 ),
                 if (isStale)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                    child: Text(
-                      'Offline. These badges may be old.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontSize: 11,
-                      ),
-                    ),
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                    child: Text('Offline. These badges may be old.', style: note),
                   ),
                 for (final conversation in conversations)
                   ConversationTile(
@@ -155,216 +97,211 @@ class Sidebar extends StatelessWidget {
                     isSelected: conversation.channelId == selectedChannel,
                     onTap: () => onSelected?.call(conversation.channelId),
                   ),
-
                 const SizedBox(height: 16),
-
-                // 3. Active Lounge Members Section
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          selectedChannel == null ? 'IN THE LOUNGE' : 'IN THIS GROUP NOW',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
-                            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                            letterSpacing: 1.0,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: onlineCount > 0 ? Colors.green.withValues(alpha: 0.15) : Colors.grey.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          '$onlineCount online',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: onlineCount > 0 ? Colors.green : Colors.grey,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                    ],
+                _SectionTitle(
+                  selectedChannel == null
+                      ? 'In the lounge'
+                      : 'In this group now',
+                  trailing: Padding(
+                    padding: const EdgeInsets.only(right: 12),
+                    child: Text(
+                      '$online online',
+                      style: note.copyWith(fontFeatures: AppTheme.tabular),
+                    ),
                   ),
                 ),
-                if (isLoading && presenceList.isEmpty)
+                if (people.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.sync_rounded,
-                          size: 14,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Connecting...',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontSize: 11,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else if (presenceList.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                     child: Text(
-                      'No other cats online yet',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontSize: 11,
-                        fontStyle: FontStyle.italic,
-                      ),
+                      isLoading ? 'Connecting…' : 'No other cats online yet',
+                      style: note,
                     ),
                   )
                 else
-                  for (final user in presenceList)
-                    _buildUserTile(
-                      context: context,
-                      name: user.username,
-                      statusText: user.sub == sub
-                          ? 'You (Purring)'
-                          : (user.isOnline ? 'Online' : 'Away'),
-                      isOnline: user.isOnline,
-                    ),
+                  for (final user in people)
+                    _PersonRow(user: user, isMe: user.sub == sub),
               ],
             ),
           ),
-
-          // 4. Authenticated User Profile Footer
-          Container(
-            padding: const EdgeInsets.all(12.0),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.surfaceContainer,
-              border: Border(
-                top: BorderSide(
-                  color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
-                ),
-              ),
-            ),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: theme.colorScheme.primary,
-                  child: Text(
-                    username.isNotEmpty ? username[0].toUpperCase() : 'C',
-                    style: TextStyle(
-                      color: theme.colorScheme.onPrimary,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '@$username',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        sub.isNotEmpty ? sub : 'OIDC Verified',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontSize: 10,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.logout_rounded, size: 20),
-                  tooltip: 'Logout session',
-                  color: theme.colorScheme.error,
-                  onPressed: onLogoutPressed ?? () => authController.logout(),
-                ),
-              ],
-            ),
-          ),
+          _account(context),
         ],
       ),
     );
   }
 
-  Widget _buildUserTile({
-    required BuildContext context,
-    required String name,
-    required String statusText,
-    required bool isOnline,
-  }) {
+  Widget _header(BuildContext context) {
+    final chat = ChatColors.of(context);
     final theme = Theme.of(context);
+    return Container(
+      color: chat.header,
+      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+      child: SizedBox(
+        height: theme.appBarTheme.toolbarHeight ?? kToolbarHeight,
+        child: Row(
+          children: [
+            const SizedBox(width: 16),
+            const MeowGramLogo(size: 36),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'meowGram',
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge!
+                    .copyWith(color: chat.onHeader),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
+  Widget _account(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final username = authController.userProfile?.username ?? 'Whiskers';
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        8,
+        4,
+        8 + MediaQuery.paddingOf(context).bottom,
+      ),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: colors.outlineVariant)),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 18,
+            backgroundColor: colors.primary,
+            child: Text(
+              username.isEmpty ? '?' : username.characters.first.toUpperCase(),
+              style: theme.textTheme.titleSmall!
+                  .copyWith(color: colors.onPrimary),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              '@$username',
+              style: theme.textTheme.titleSmall,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (onAlerts != null)
+            IconButton(
+              icon: const Icon(Icons.notifications_outlined),
+              tooltip: 'Set up alerts',
+              color: colors.onSurfaceVariant,
+              onPressed: onAlerts,
+            ),
+          IconButton(
+            icon: const Icon(Icons.logout_rounded),
+            tooltip: 'Sign out',
+            color: colors.onSurfaceVariant,
+            onPressed: onLogoutPressed ?? () => authController.logout(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  final String text;
+  final Widget? trailing;
+
+  const _SectionTitle(this.text, {this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 3.0),
+      padding: const EdgeInsets.only(left: 20, right: 8),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: Text(
+                  text,
+                  style: theme.textTheme.titleSmall!
+                      .copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            if (trailing != null) trailing!,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PersonRow extends StatelessWidget {
+  final UserPresence user;
+  final bool isMe;
+
+  const _PersonRow({required this.user, required this.isMe});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final name = user.username;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
       child: Row(
         children: [
           Stack(
+            clipBehavior: Clip.none,
             children: [
               CircleAvatar(
-                radius: 13,
-                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                radius: 16,
+                backgroundColor: colors.surfaceContainerHighest,
                 child: Text(
-                  name.isNotEmpty ? name[0].toUpperCase() : '?',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                  name.isEmpty ? '?' : name.characters.first.toUpperCase(),
+                  style: theme.textTheme.labelMedium!
+                      .copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
               Positioned(
-                bottom: 0,
-                right: 0,
+                bottom: -1,
+                right: -1,
                 child: Container(
-                  width: 8,
-                  height: 8,
+                  width: 12,
+                  height: 12,
                   decoration: BoxDecoration(
-                    color: isOnline ? Colors.green : Colors.grey,
+                    color: user.isOnline
+                        ? ChatColors.of(context).online
+                        : colors.outline,
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: theme.colorScheme.surface,
-                      width: 1.5,
+                      color: colors.surfaceContainerLow,
+                      width: 2,
                     ),
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-                ),
-                Text(
-                  statusText,
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+            child: Text(
+              name,
+              style: theme.textTheme.bodyMedium,
+              overflow: TextOverflow.ellipsis,
             ),
+          ),
+          Text(
+            isMe ? 'You' : (user.isOnline ? 'Online' : 'Away'),
+            style: theme.textTheme.bodySmall!
+                .copyWith(color: colors.onSurfaceVariant),
           ),
         ],
       ),
@@ -396,37 +333,39 @@ class ConversationTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final title = conversation.title(mySub);
     final unread = conversation.unreadCount;
-    final foreground = isSelected ? colors.primary : colors.onSurface;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8.0, vertical: 2.0),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
       child: Material(
         color: Colors.transparent,
         child: ListTile(
-          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
           selected: isSelected,
-          selectedTileColor: colors.primaryContainer.withValues(alpha: 0.5),
+          selectedTileColor: colors.primaryContainer,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10.0),
+            borderRadius: BorderRadius.circular(Corners.control),
           ),
-          leading: Icon(
-            _icon,
-            size: 18,
-            color: isSelected ? colors.primary : colors.onSurfaceVariant,
+          leading: CircleAvatar(
+            radius: 18,
+            backgroundColor:
+                isSelected ? colors.primary : colors.surfaceContainerHighest,
+            foregroundColor:
+                isSelected ? colors.onPrimary : colors.onSurfaceVariant,
+            child: Icon(_icon, size: 20),
           ),
           title: Text(
             conversation.isLounge ? '# $title' : title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 13,
+            style: theme.textTheme.bodyLarge!.copyWith(
               fontWeight: isSelected || unread > 0
-                  ? FontWeight.bold
+                  ? FontWeight.w600
                   : FontWeight.w500,
-              color: foreground,
+              color: isSelected ? colors.onPrimaryContainer : null,
             ),
           ),
           trailing: conversation.muted || unread > 0
@@ -436,20 +375,22 @@ class ConversationTile extends StatelessWidget {
                     if (conversation.muted)
                       Icon(
                         Icons.notifications_off_outlined,
-                        size: 16,
+                        size: 18,
                         color: colors.onSurfaceVariant,
                         semanticLabel: 'Muted',
                       ),
                     if (unread > 0) ...[
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                       // A muted conversation still counts, but quietly.
                       Badge(
+                        largeSize: 20,
+                        padding: const EdgeInsets.symmetric(horizontal: 7),
                         label: Text(
                           unread > 99 ? '99+' : '$unread',
                           semanticsLabel: '$unread unread',
                         ),
                         backgroundColor: conversation.muted
-                            ? colors.outline
+                            ? colors.onSurfaceVariant
                             : colors.primary,
                         textColor: conversation.muted
                             ? colors.surface

@@ -52,6 +52,11 @@ class FakeMeowGram {
   /// Photos and videos: off unless set, like the server.
   bool hasMedia = false;
 
+  bool alerts = true;
+  String alertServer = 'https://ntfy.sh';
+  int testAlertStatus = 204;
+  int testAlerts = 0;
+
   /// Stored files by media id, and what they were sent with.
   final Map<String, List<int>> files = {};
   final Map<String, Map<String, dynamic>> _byUploadKey = {};
@@ -103,6 +108,7 @@ class FakeMeowGram {
     final path = r.url.pathSegments;
     if (path.last == 'client-config') {
       return _json({
+        if (alerts) 'alerts_path': '/api/alerts',
         if (hasMedia)
           'media': {
             'path': '/api/media',
@@ -112,6 +118,7 @@ class FakeMeowGram {
       });
     }
     if (path[1] == 'media') return _media(r);
+    if (path[1] == 'alerts') return _alerts(r);
     if (path.last == 'sync') return _sync(r.url.queryParameters);
     if (!hasGroups) return http.Response('', 404);
     if (path[1] == 'principals') {
@@ -195,6 +202,14 @@ class FakeMeowGram {
         readable[id] = c.copyWith(unreadCount: 0);
     }
     return http.Response('', 204);
+  }
+
+  http.Response _alerts(http.Request r) {
+    if (r.method == 'GET') {
+      return _json({'server': alertServer, 'topic': 'meowgram-example'});
+    }
+    testAlerts++;
+    return http.Response('', testAlertStatus);
   }
 
   http.Response _media(http.Request r) {

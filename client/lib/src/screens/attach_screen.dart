@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:meowgram_client/src/media/media_platform.dart';
 import 'package:meowgram_client/src/media/media_service.dart';
+import 'package:meowgram_client/src/theme/app_theme.dart';
 
 /// Replaced by tests.
 ImagePicker mediaPicker = ImagePicker();
@@ -138,19 +139,17 @@ class _AttachScreenState extends State<AttachScreen> {
                         labelText: 'Caption (optional)',
                         helperText:
                             count == 1 ? null : 'Goes with the first one.',
-                        border: const OutlineInputBorder(),
                         counterText: '',
                       ),
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: FilledButton.icon(
-                      onPressed: _share,
-                      icon: const Icon(Icons.send_rounded, size: 18),
-                      label: Text(count == 1 ? 'Share' : 'Share $count'),
+                  FilledButton(
+                    onPressed: _share,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 56),
                     ),
+                    child: Text(count == 1 ? 'Share' : 'Share $count'),
                   ),
                 ],
               ),
@@ -167,7 +166,7 @@ class _AttachScreenState extends State<AttachScreen> {
           null => const SizedBox.shrink(),
           true => _icon(Icons.movie_outlined, 'Video'),
           false => ClipRRect(
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(Corners.panel),
               child: pickedPicture(
                 widget.files[i],
                 (context, error, stack) =>
@@ -183,7 +182,7 @@ class _AttachScreenState extends State<AttachScreen> {
       constraints: const BoxConstraints(minWidth: 160, minHeight: 160),
       decoration: BoxDecoration(
         color: colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(Corners.panel),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
