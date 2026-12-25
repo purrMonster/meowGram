@@ -1,10 +1,10 @@
 ---
 project: meowGram
 status: active
-status_reason: v3 (groups, Immich media, ntfy alerts, new look) is built and in review; 2.0.0 is what runs
+status_reason: 3.0.0 is tagged and its images are published (2026-12-25); the fleet still pins 2.0.0, and fleet PR 146 pins 3.0.0
 resume_trigger: n/a
-last_activity: 2026-12-24
-last_reviewed: 2026-12-24
+last_activity: 2026-12-25
+last_reviewed: 2026-12-25
 repo: https://github.com/purrMonster/meowGram
 related: ["[[purrbrews]]", "[[pourover]]"]
 tags: [project]
@@ -24,13 +24,13 @@ See the [overview](README.md) and [current design](runbook.md).
 | Area | State | Evidence |
 |---|---|---|
 | Code | v3 built: lounge and private groups, photos and videos through Immich, iPhone alerts through ntfy.sh, new look | [release 3](docs/releases/release-3/README.md), [runbook §16](runbook.md) |
-| Release | v2.0.0 is the newest published release. v3.0.0 is not tagged | [release workflow](https://github.com/purrMonster/meowGram/actions/workflows/release.yml) |
-| Deployment | The fleet repository pins 2.0.0, with bots off (read from its files 2026-12-24, not from the node) | fleet repository |
+| Release | v3.0.0 tagged on 2026-12-25 at `1f30125`; server and web images on GHCR. No GitHub Release page yet: the Apple job in run 51752257803 was cancelled because no Mac runner was free | [v3.0.0](https://github.com/purrMonster/meowGram/tree/v3.0.0), [run](https://github.com/purrMonster/meowGram/actions/runs/51752257803) |
+| Deployment | The fleet pins 2.0.0; purrbrews-containers PR 146 pins 3.0.0 (open, checks pass). The live web app reported 2.0.0 on 2026-12-25 | [fleet PR 146](https://github.com/purrMonster/purrbrews-containers/pull/146) |
 | Tests / CI | All local suites pass for v3; CI runs on its pull request | [matrix](docs/releases/release-2.1/verification-matrix.md) |
 
 ## Open points
 
-- Owner: review and merge v3, tag it, then follow the [rollout](docs/releases/release-3/rollout.md).
+- Owner: re-run only the failed jobs of run 51752257803 and publish the draft release; merge fleet PR 146 once percolator's backup is proven, then follow the [rollout](docs/releases/release-3/rollout.md).
 - Real Immich and real iPhones have not been tried yet; both are rollout steps.
 - The fleet repository needs the new settings and two secrets.
 - Bot pilot and Firebase key restrictions: [owner checks](docs/releases/release-2.1/owner-checks.md) O6 to O10 and O15.
@@ -38,7 +38,7 @@ See the [overview](README.md) and [current design](runbook.md).
 
 ## Branches
 
-v3 is on `claude/project-thread-dh1wxx`. `release/r2.1` collects it. The October epic
+v3 is merged into `main` (PRs 63 and 64, 2026-12-25).
 branches are merged. `rescue/feat/tabbytally-review-integration` is ARCHIVE ONLY and
 must never be merged (it reuses migration number 000006).
 
@@ -69,3 +69,4 @@ must never be merged (it reuses migration number 000006).
 - 2026-10-23 · created by Claude (Opus 5.5)
 - 2026-10-25 · updated by Codex
 - 2026-12-24 · updated by Claude for v3
+- 2026-12-25 · release, deployment and open points brought up to date by Claude after the 3.0.0 tag
