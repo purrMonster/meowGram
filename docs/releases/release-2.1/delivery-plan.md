@@ -51,7 +51,7 @@ Integration refs below were published once at 1f39e07 during approved kickoff.
 | feat/r2.1-epic-4-ntfy | release/r2.1 |
 | test/r2.1-epic-5-verification | release/r2.1 |
 | docs/ust-2.1.1.1-contracts | feat/r2.1-epic-1-channels |
-| feat/ust-2.1.1.2-schema | feat/r2.1-epic-1-channels |
+| feat/ust-2.1.1.2-schema | feat/r2.1-epic-1-channels (owner-authorized spelling; started from 3c03772) |
 | feat/ust-2.1.1.3-conversations | feat/r2.1-epic-1-channels |
 | feat/ust-2.1.1.4-message-api | feat/r2.1-epic-1-channels |
 | feat/ust-2.1.2.1-sockets | feat/r2.1-epic-2-delivery |
@@ -62,6 +62,7 @@ Integration refs below were published once at 1f39e07 during approved kickoff.
 | docs/ust-2.1.4.1-ntfy-contract | feat/r2.1-epic-4-ntfy |
 | feat/ust-2.1.4.2-ntfy | feat/r2.1-epic-4-ntfy |
 | test/ust-2.1.5.1-acceptance | test/r2.1-epic-5-verification |
+| test/r2.1-verification-scaffold | test/r2.1-epic-5-verification (independent actual-v2.0.0 decoder probe; owner-authorized fast-track scaffolding only) |
 | test/ust-2.1.5.2-rollback | test/r2.1-epic-5-verification |
 | chore/ust-2.1.5.3-readiness | test/r2.1-epic-5-verification |
 

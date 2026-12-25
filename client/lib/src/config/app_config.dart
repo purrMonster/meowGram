@@ -328,6 +328,26 @@ class AppConfig {
       ? _server!.resolve(_server!.pushDevicesPath)
       : Uri.parse('$apiBaseUrl/').resolve(pushDevicePath).toString();
 
+  static const String conversationsPath = String.fromEnvironment(
+    'CONVERSATIONS_ENDPOINT',
+    defaultValue: '/api/conversations',
+  );
+  static String get conversationsUrl => _server != null
+      ? _server!.resolve(_server!.conversationsPath)
+      : Uri.parse('$apiBaseUrl/').resolve(conversationsPath).toString();
+
+  static const String principalsPath = String.fromEnvironment(
+    'PRINCIPALS_ENDPOINT',
+    defaultValue: '/api/principals',
+  );
+  static String get principalsUrl => _server != null
+      ? _server!.resolve(_server!.principalsPath)
+      : Uri.parse('$apiBaseUrl/').resolve(principalsPath).toString();
+
+  /// What the server offers beyond chat; see [kClientConfigPath].
+  static Uri get clientConfigUri =>
+      Uri.parse('$apiBaseUrl/').resolve(kClientConfigPath);
+
   /// Resolves the full URL for the catch-up synchronization REST service.
   static String syncUrl({String? baseUrlOverride}) {
     if (_server != null) {
@@ -363,34 +383,27 @@ class AppConfig {
   /// Convenience helper indicating if running under development environment.
   static bool get isDevelopment => environment == 'development';
 
-  // ===========================================================================
-  // Immich Integration Endpoints (Release 2 Preparation)
-  // ===========================================================================
-
-  /// Immich instance domain name (e.g. 'immich.example.home.arpa').
-  /// Sourced strictly at compile-time from `--dart-define=IMMICH_DOMAIN=...`
-  static const String immichDomain = String.fromEnvironment(
-    'IMMICH_DOMAIN',
-    defaultValue: '',
+  /// Which app shows alerts on iPhones: `fcm` (this app, through Firebase) or
+  /// `ntfy` (the separate ntfy app; this app then registers nothing and shows
+  /// no alerts of its own, so nobody is alerted twice).
+  static const String iosNotificationProvider = String.fromEnvironment(
+    'IOS_NOTIFICATION_PROVIDER',
+    defaultValue: 'fcm',
   );
 
-  /// Immich REST API base URL (e.g. 'https://immich.example.home.arpa/api').
-  /// Sourced strictly at compile-time from `--dart-define=IMMICH_API_URL=...`
-  static const String _rawImmichApiUrl = String.fromEnvironment(
-    'IMMICH_API_URL',
-    defaultValue: '',
-  );
-  static String get immichApiUrl {
-    if (_rawImmichApiUrl.isNotEmpty) {
-      return _rawImmichApiUrl.replaceAll(RegExp(r'/+$'), '');
+  /// Whether this device leaves alerts to the ntfy app.
+  static bool get usesNtfyApp =>
+      usesNtfyAppFor(iosNotificationProvider, defaultTargetPlatform);
+
+  /// Throws on an unknown provider: a typo must not silently disable alerts.
+  static bool usesNtfyAppFor(String provider, TargetPlatform platform) {
+    if (provider != 'fcm' && provider != 'ntfy') {
+      throw StateError('IOS_NOTIFICATION_PROVIDER must be "fcm" or "ntfy".');
     }
-    if (immichDomain.isEmpty) return '';
-    final isSecure = useSecureSchemes || port == '443';
-    final scheme = isSecure ? 'https' : 'http';
-    return '$scheme://$immichDomain/api';
+    return provider == 'ntfy' && !kIsWeb && platform == TargetPlatform.iOS;
   }
 
-  // NOTE: there is intentionally no IMMICH_API_KEY here. Anything passed with
-  // --dart-define is compiled into every binary and the web bundle; the Immich
-  // key must stay on the server, which proxies Immich requests (Release 2).
+  // NOTE: the app knows nothing about Immich. Photos and videos go through the
+  // meowGram server, which holds the key: anything passed with --dart-define is
+  // compiled into every binary and the web bundle.
 }

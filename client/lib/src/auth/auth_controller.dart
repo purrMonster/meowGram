@@ -56,6 +56,13 @@ class AuthController extends ChangeNotifier {
   String? _lastError;
   String? get lastError => _lastError;
 
+  bool _sessionRestored = false;
+
+  /// The session was read from this device's storage at startup, not created by
+  /// signing in. Data an older version left behind then belongs to this account,
+  /// because signing out has always deleted it.
+  bool get sessionRestored => _sessionRestored;
+
   Timer? _refreshTimer;
   Future<void>? _refreshInFlight;
 
@@ -111,6 +118,7 @@ class AuthController extends ChangeNotifier {
       }
 
       // Restore immediately (offline-first); refresh in the background if needed.
+      _sessionRestored = true;
       _setSession(storedTokens);
       if (storedTokens.isExpired) {
         unawaited(refreshSession());
@@ -276,6 +284,7 @@ class AuthController extends ChangeNotifier {
   Future<void> logout() async {
     _refreshTimer?.cancel();
     _refreshTimer = null;
+    _sessionRestored = false;
     _tokens = null;
     _userProfile = null;
     _pendingPkce = null;

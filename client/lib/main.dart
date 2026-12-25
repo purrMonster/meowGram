@@ -8,11 +8,14 @@ import 'package:meowgram_client/firebase_options.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/config/app_config.dart';
 import 'package:meowgram_client/src/config/server_config_controller.dart';
+import 'package:meowgram_client/src/platform/device_insets.dart';
+import 'package:meowgram_client/src/platform/inset_media_query.dart';
 import 'package:meowgram_client/src/push/fcm_service.dart';
 import 'package:meowgram_client/src/routes/app_router.dart';
 import 'package:meowgram_client/src/services/background_message_service.dart';
 import 'package:meowgram_client/src/services/notification_service.dart';
-import 'package:meowgram_client/src/storage/local_message_repository.dart';
+import 'package:meowgram_client/src/storage/account_store.dart';
+import 'package:meowgram_client/src/theme/app_theme.dart';
 
 /// Startup order (offline-first, AGENTS.md):
 /// 1. Local-only work before the first frame: Hive and the stored session.
@@ -47,8 +50,9 @@ Future<void> main() async {
   }
 
   final authController = AuthController();
-  // Logout clears this device's copy of the conversation and any shown alerts.
-  authController.addLogoutHook(() => HiveLocalMessageRepository().clear());
+  // Logout clears this device's copy of every conversation and any shown alerts.
+  authController.addLogoutHook(AccountStores.clearAll);
+  authController.addLogoutHook(BackgroundMessageService.clearCheckpoint);
   authController.addLogoutHook(() => NotificationService().cancelAll());
   await authController.initialize();
 
@@ -129,27 +133,15 @@ class _MeowGramAppState extends State<MeowGramApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    const seedColor = Color(0xFF6750A4); // Rich amethyst / violet
-
     return MaterialApp.router(
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
       routerConfig: _router,
       themeMode: ThemeMode.system,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seedColor,
-          brightness: Brightness.light,
-        ),
-      ),
-      darkTheme: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seedColor,
-          brightness: Brightness.dark,
-        ),
-      ),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      builder: (context, child) =>
+          InsetMediaQuery(insets: deviceInsets, child: child!),
     );
   }
 }

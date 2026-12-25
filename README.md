@@ -12,6 +12,8 @@ iOS, Windows and macOS; a Go WebSocket/API server; PostgreSQL persistence.
 - Authelia OpenID Connect sign-in using Authorization Code + PKCE.
 - Bearer-authenticated HTTP APIs and one-use, 30-second WebSocket tickets.
 - Messages are committed before broadcast; slow clients are evicted.
+- A lounge for everyone, and groups that only their current members can read.
+- Photos and videos stay in Immich; the server checks every view.
 - Offline cache renders first; timestamp-and-UUID pagination fills reconnect gaps.
 - Docker deployment with loopback port bindings and an external HTTPS proxy.
 - A Flutter web/Nginx image and scheduled local PostgreSQL dumps.
@@ -82,9 +84,10 @@ Only the repository owner merges and authorizes changes to the live deployment.
 
 ## Releases
 
-[Release 2 planning](docs/releases/release-2/README.md) retains Immich media
-sharing and adds a message API: human OAuth plus dedicated bot Basic Auth gated
-by an LLDAP group. This is planned behavior, not a currently available API.
+[Version 3](docs/releases/release-3/README.md) adds private groups, photos and
+videos through Immich, iPhone alerts through ntfy.sh and a new look. Photos and
+alerts are off until the owner switches them on, see the [rollout](docs/releases/release-3/rollout.md).
+Bots use the message API with Basic Auth gated by an LLDAP group.
 
 Tagged releases (`vX.Y.Z`) publish domain-free packages: the server and web
 images on GHCR, and Android, Windows, macOS and iOS apps on the GitHub Release.

@@ -481,7 +481,7 @@
         <div class="grid-stats">
             <div class="stat-card">
                 <div class="stat-label">Production Domain</div>
-                <div class="stat-value">meowgram.purrbrews.cc</div>
+                <div class="stat-value">meowgram.example.home.arpa</div>
                 <div class="stat-sub">Traefik Automated TLS & Let's Encrypt</div>
             </div>
             <div class="stat-card">
@@ -583,7 +583,7 @@
                         <tr>
                             <td><strong>Backend Service</strong></td>
                             <td>OCI Docker Image</td>
-                            <td><span class="code-pill">meowgram:1.0.0</span> &rarr; <span class="code-pill">registry.purrbrews.cc</span></td>
+                            <td><span class="code-pill">meowgram:1.0.0</span> &rarr; <span class="code-pill">registry.example.home.arpa</span></td>
                             <td>Non-root <span class="code-pill">appuser</span>, static CGO-free Go binary, Alpine 3.21 (8.76 MB)</td>
                         </tr>
                     </tbody>
@@ -631,7 +631,7 @@
                         <div class="ust-desc">Configured Traefik v3 reverse proxy with automated Let's Encrypt TLS termination, clean path-based routing, HTTP-to-HTTPS redirection, and WebSocket connection upgrade proxying.</div>
                         <div class="ust-meta">
                             <span class="meta-tag"><strong>Artifacts:</strong> <span class="code-pill">deploy/docker-compose.yml</span>, <span class="code-pill">deploy/traefik/</span></span>
-                            <span class="meta-tag"><strong>Target:</strong> <span class="code-pill">meowgram.purrbrews.cc</span></span>
+                            <span class="meta-tag"><strong>Target:</strong> <span class="code-pill">meowgram.example.home.arpa</span></span>
                         </div>
                     </div>
                     <div class="ust-item status-done">
@@ -639,7 +639,7 @@
                             <span class="ust-title">UST-1.1.3: Zero-Hardcoded-Domains Contract</span>
                             <span class="badge">Done</span>
                         </div>
-                        <div class="ust-desc">Strictly decoupled hostnames, protocols, and endpoints via environment variables (<span class="code-pill">deploy/.env.example</span>, <span class="code-pill">.env</span>) and Flutter <span class="code-pill">AppConfig</span> supporting <span class="code-pill">AUTHELIA_DOMAIN</span> and runtime `.env` loading. Fully portable between localhost and <span class="code-pill">purrbrews.cc</span>.</div>
+                        <div class="ust-desc">Strictly decoupled hostnames, protocols, and endpoints via environment variables (<span class="code-pill">deploy/.env.example</span>, <span class="code-pill">.env</span>) and Flutter <span class="code-pill">AppConfig</span> supporting <span class="code-pill">AUTHELIA_DOMAIN</span> and runtime `.env` loading. Fully portable between localhost and <span class="code-pill">example.home.arpa</span>.</div>
                         <div class="ust-meta">
                             <span class="meta-tag"><strong>Artifacts:</strong> <span class="code-pill">client/lib/src/config/app_config.dart</span>, <span class="code-pill">deploy/.env.example</span>, <span class="code-pill">.env.example</span></span>
                             <span class="meta-tag"><strong>Contract:</strong> 100% .env & Config Driven</span>

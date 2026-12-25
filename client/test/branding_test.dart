@@ -16,7 +16,7 @@ void main() {
       (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
-        home: Center(child: MeowGramLogo(size: 64, elevated: true)),
+        home: Center(child: MeowGramLogo(size: 64)),
       ),
     );
 

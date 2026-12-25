@@ -6,26 +6,29 @@ import 'package:meowgram_client/src/config/app_config.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/storage/local_message_repository.dart';
 
-/// Catch-up synchronization pipeline for offline-to-online transitions (UST-1.4.3).
+/// Catch-up for one conversation over `GET /api/messages/sync`.
 ///
-/// - When a client disconnects or is suspended, the 50-message WebSocket history
-///   burst may not bridge the gap. This service fills the gap between the newest
-///   locally cached chat message and the live timeline via
-///   `GET /api/messages/sync?after={timestamp}`.
-/// - **Cursor snapshot**: the cursor is captured *before* (re)connecting, i.e.
-///   before the history burst lands in the same cache. Reading it afterwards
-///   would point at the newest burst message and skip the gap entirely.
-/// - **Paging**: the server returns at most [pageSize] messages per request; the
-///   service keeps requesting from the last returned timestamp until a short
-///   page arrives.
-/// - Timestamps are sent as UTC ISO 8601 (`toUtc().toIso8601String()`).
+/// - The cursor marks what this service itself has fetched and stored. Messages
+///   from the socket (live or the history burst) never move it, so they can't
+///   hide a gap before them.
+/// - Each page is stored before the cursor moves. A failure at any point only
+///   means that the page is fetched again; duplicates are dropped by id.
+/// - Without a cursor it fetches the whole retained history, which is also how
+///   someone new to a group sees what was said before.
+/// - With a socket, it runs on every connect and retries until it succeeds.
 class SyncService {
   static const int pageSize = 500;
   static const Duration requestTimeout = Duration(seconds: 15);
   static const Duration retryDelay = Duration(seconds: 15);
 
-  final ChatWebSocketService _socketService;
+  /// The server stamps a message when its transaction starts, so one that
+  /// commits late can appear just behind a cursor. Each run looks back this far.
+  static const Duration overlap = Duration(seconds: 5);
+  static final DateTime _epoch = DateTime.utc(1970);
+
+  final ChatWebSocketService? _socketService;
   final LocalMessageRepository _localRepo;
+  final String? _channelId;
   final http.Client _httpClient;
   final bool _ownsClient;
   final String? _baseUrlOverride;
@@ -34,42 +37,44 @@ class SyncService {
   /// Supplies the current access token; takes precedence over [setAccessToken].
   String? Function()? tokenProvider;
 
-  StreamSubscription<SocketStatus>? _statusSubscription;
-  SocketStatus _previousStatus = SocketStatus.disconnected;
-  bool _isSyncing = false;
-  bool get isSyncing => _isSyncing;
+  /// Called when the server says this account may not read the conversation.
+  void Function()? onForbidden;
 
-  DateTime? _pendingCursor;
-  String? _pendingCursorId;
-  Future<void>? _cursorCapture;
+  StreamSubscription<SocketStatus>? _statusSubscription;
+  Future<List<ChatMessage>?>? _running;
   Timer? _retryTimer;
   final Completer<void> _stopped = Completer<void>();
 
   final StreamController<List<ChatMessage>> _syncCompletedController =
       StreamController<List<ChatMessage>>.broadcast();
 
-  /// Reactive stream delivering batches of synchronized catch-up messages.
+  /// Each stored page of messages.
   Stream<List<ChatMessage>> get onSyncCompleted =>
       _syncCompletedController.stream;
 
-  /// Optional callback invoked when sync completes.
-  void Function(List<ChatMessage> messages)? onSyncCallback;
-
   SyncService({
-    required ChatWebSocketService socketService,
+    ChatWebSocketService? socketService,
     required LocalMessageRepository localRepo,
+    String? channelId,
     http.Client? httpClient,
     String? baseUrlOverride,
     String? accessToken,
-    this.onSyncCallback,
     this.tokenProvider,
   }) : _socketService = socketService,
        _localRepo = localRepo,
+       _channelId = channelId,
        _httpClient = httpClient ?? http.Client(),
        _ownsClient = httpClient == null,
        _baseUrlOverride = baseUrlOverride,
        _accessToken = accessToken {
-    _startListening();
+    var previous = SocketStatus.disconnected;
+    _statusSubscription = _socketService?.statusStream.listen((status) {
+      final connected =
+          previous != SocketStatus.connected &&
+          status == SocketStatus.connected;
+      previous = status;
+      if (connected) unawaited(_syncOrRetry());
+    });
   }
 
   /// Updates the authentication token used for catch-up synchronization.
@@ -77,188 +82,95 @@ class SyncService {
     _accessToken = token;
   }
 
-  /// Records the newest cached chat message as the gap start. Call before
-  /// connecting; also done automatically whenever the socket drops.
-  Future<void> captureCursor() {
-    return _cursorCapture = () async {
-      final newest = await _localRepo.getNewestMessage();
-      if (newest != null) {
-        _pendingCursor = newest.createdAt;
-        _pendingCursorId = newest.id;
-      }
-    }();
-  }
-
-  void _startListening() {
-    _statusSubscription?.cancel();
-    _statusSubscription = _socketService.statusStream.listen((currentStatus) {
-      final wasConnected = _previousStatus == SocketStatus.connected;
-      final isNowConnected = currentStatus == SocketStatus.connected;
-      _previousStatus = currentStatus;
-
-      if (wasConnected && !isNowConnected) {
-        // Leaving the live stream: remember where the gap starts.
-        unawaited(captureCursor());
-      }
-      if (!wasConnected && isNowConnected) {
-        debugPrint(
-          'SyncService: WebSocket connected. Triggering catch-up sync...',
-        );
-        unawaited(_syncFromPendingCursor());
-      }
-    });
-  }
-
-  Future<void> _syncFromPendingCursor() async {
-    await _cursorCapture;
-    final cursor = _pendingCursor;
-    final result = await _run(after: cursor, afterId: _pendingCursorId);
-    if (result != null) {
-      _pendingCursor = null;
-      _pendingCursorId = null;
-    } else {
-      _scheduleRetry();
-    }
-  }
-
-  void _scheduleRetry() {
+  Future<void> _syncOrRetry() async {
+    if (await sync() != null || _stopped.isCompleted) return;
     _retryTimer?.cancel();
     _retryTimer = Timer(retryDelay, () {
-      if (_socketService.status == SocketStatus.connected) {
-        unawaited(_syncFromPendingCursor());
+      if (_socketService?.status == SocketStatus.connected) {
+        unawaited(_syncOrRetry());
       }
     });
   }
 
-  /// Executes the catch-up synchronization request(s).
-  ///
-  /// Uses [after] if given, otherwise the newest cached chat message. Returns the
-  /// messages delivered (empty on failure or when there is nothing to sync).
-  Future<List<ChatMessage>> sync({
-    DateTime? after,
-    String? afterId,
-    String? token,
-  }) async {
-    return await _run(after: after, afterId: afterId, token: token) ?? const [];
-  }
+  /// Fetches and stores everything after the cursor. Returns the messages, or
+  /// null if it did not finish. Concurrent calls share one run.
+  Future<List<ChatMessage>?> sync() =>
+      _running ??= _run().whenComplete(() => _running = null);
 
-  /// Returns null on failure so callers can retry.
-  Future<List<ChatMessage>?> _run({
-    DateTime? after,
-    String? afterId,
-    String? token,
-  }) async {
-    if (_isSyncing) {
-      debugPrint(
-        'SyncService: Sync already in progress, skipping duplicate call.',
-      );
-      return null;
-    }
-
-    _isSyncing = true;
+  Future<List<ChatMessage>?> _run() async {
     try {
-      DateTime? cursor = after;
-      String? cursorId = afterId;
-      if (cursor == null) {
-        final newest = await _localRepo.getNewestMessage();
-        cursor = newest?.createdAt;
-        cursorId = newest?.id;
-      }
-
-      // No cached messages: the WebSocket 50-message burst handles fresh hydration.
-      if (cursor == null) {
-        debugPrint(
-          'SyncService: No existing cached messages found. Skipping REST sync (WebSocket hydration handles fresh load).',
-        );
-        return const [];
-      }
-
-      final effectiveToken = token ?? tokenProvider?.call() ?? _accessToken;
       final all = <ChatMessage>[];
+      final start = await _localRepo.getCursor();
+      var after = start?.createdAt.subtract(overlap) ?? _epoch;
+      String? afterId;
 
       while (!_stopped.isCompleted) {
-        final batch = await _fetchPage(cursor!, cursorId, effectiveToken);
-        if (batch == null) {
-          // Keep what we got, but report failure so the gap is retried.
-          _emit(all);
-          return null;
-        }
+        final batch = await _fetchPage(after, afterId);
+        if (batch == null || _stopped.isCompleted) return null;
+        if (batch.isEmpty) return all;
+        await _localRepo.savePage(batch, SyncCursor.of(batch.last));
         all.addAll(batch);
-        if (batch.length < pageSize) break;
-        cursor = batch.last.createdAt;
-        cursorId = batch.last.id;
+        if (!_syncCompletedController.isClosed) {
+          _syncCompletedController.add(batch);
+        }
+        if (batch.length < pageSize) return all;
+        after = batch.last.createdAt;
+        afterId = batch.last.id;
       }
-
-      debugPrint(
-        'SyncService: Catch-up sync delivered ${all.length} missed messages.',
-      );
-      return _emit(all);
-    } catch (e, stack) {
-      debugPrint('SyncService: Error executing catch-up sync: $e\n$stack');
       return null;
-    } finally {
-      _isSyncing = false;
+    } catch (e) {
+      debugPrint('SyncService: catch-up failed: ${e.runtimeType}');
+      return null;
     }
   }
 
-  List<ChatMessage> _emit(List<ChatMessage> messages) {
-    if (messages.isNotEmpty && !_syncCompletedController.isClosed) {
-      _syncCompletedController.add(messages);
-      onSyncCallback?.call(messages);
-    }
-    return messages;
-  }
-
-  Future<List<ChatMessage>?> _fetchPage(
-    DateTime after,
-    String? afterId,
-    String? token,
-  ) async {
+  Future<List<ChatMessage>?> _fetchPage(DateTime after, String? afterId) async {
+    // The lounge is sent without a selector, as servers before 2.1 expect.
     final uri = Uri.parse(AppConfig.syncUrl(baseUrlOverride: _baseUrlOverride))
         .replace(
           queryParameters: {
             'after': after.toUtc().toIso8601String(),
             if (afterId != null && afterId.isNotEmpty) 'after_id': afterId,
+            if (_channelId != null) 'channel_id': _channelId,
           },
         );
 
-    final headers = <String, String>{'Accept': 'application/json'};
-    if (token != null && token.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $token';
-    }
-
-    debugPrint('SyncService: Querying catch-up sync: $uri');
-    http.Response response;
-    while (true) {
-      if (_stopped.isCompleted) return null;
-      response = await _httpClient
-          .get(uri, headers: headers)
+    while (!_stopped.isCompleted) {
+      final token = tokenProvider?.call() ?? _accessToken;
+      final response = await _httpClient
+          .get(
+            uri,
+            headers: {
+              'Accept': 'application/json',
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+          )
           .timeout(requestTimeout);
-      if (response.statusCode != 429) break;
-      // Keep this page's cursor: restarting the whole gap can repeatedly exhaust
-      // the rate budget before ever reaching its end.
-      final seconds =
-          (int.tryParse(response.headers['retry-after'] ?? '') ?? 15).clamp(
-            1,
-            60,
-          );
-      await Future.any([
-        Future<void>.delayed(Duration(seconds: seconds)),
-        _stopped.future,
-      ]);
-      final refreshed = tokenProvider?.call();
-      if (refreshed != null && refreshed.isNotEmpty) {
-        headers['Authorization'] = 'Bearer $refreshed';
+      switch (response.statusCode) {
+        case 200:
+          return parseMessages(jsonDecode(utf8.decode(response.bodyBytes)));
+        case 429:
+          // Keep this page's cursor: restarting the whole gap can repeatedly
+          // exhaust the rate budget before ever reaching its end.
+          final seconds =
+              (int.tryParse(response.headers['retry-after'] ?? '') ?? 15).clamp(
+                1,
+                60,
+              );
+          await Future.any([
+            Future<void>.delayed(Duration(seconds: seconds)),
+            _stopped.future,
+          ]);
+        case 403:
+          if (!_stopped.isCompleted) onForbidden?.call();
+          return null;
+        default:
+          debugPrint('SyncService: HTTP ${response.statusCode}');
+          return null;
       }
     }
-
-    if (response.statusCode != 200) {
-      debugPrint(
-        'SyncService: Sync endpoint responded with ${response.statusCode}',
-      );
-      return null;
-    }
-    return parseMessages(jsonDecode(response.body));
+    return null;
   }
 
   /// Accepts either a bare JSON array or `{"messages": [...]}`.

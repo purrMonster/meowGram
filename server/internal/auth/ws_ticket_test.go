@@ -12,7 +12,7 @@ import (
 func TestWSTicketSingleUseConcurrent(t *testing.T) {
 	store := NewWSTicketStore()
 	user := &model.User{ID: "id", AutheliaSub: "subject", Username: "cat"}
-	ticket, err := store.Issue(user)
+	ticket, err := store.Issue(user, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +23,7 @@ func TestWSTicketSingleUseConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			got, ok := store.Consume(ticket)
+			got, _, ok := store.Consume(ticket)
 			if ok {
 				successes.Add(1)
 				if got.Username != "cat" {
@@ -40,15 +40,15 @@ func TestWSTicketSingleUseConcurrent(t *testing.T) {
 
 func TestWSTicketExpiryAndInvalidInput(t *testing.T) {
 	store := NewWSTicketStore()
-	if _, err := store.Issue(nil); err == nil {
+	if _, err := store.Issue(nil, nil); err == nil {
 		t.Fatal("nil identity accepted")
 	}
 	for _, value := range []string{"", "unknown"} {
-		if _, ok := store.Consume(value); ok {
+		if _, _, ok := store.Consume(value); ok {
 			t.Fatal("invalid ticket accepted")
 		}
 	}
-	token, err := store.Issue(&model.User{ID: "id"})
+	token, err := store.Issue(&model.User{ID: "id"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,10 +56,35 @@ func TestWSTicketExpiryAndInvalidInput(t *testing.T) {
 	entry := store.tickets[key]
 	entry.expiresAt = time.Now().Add(-time.Second)
 	store.tickets[key] = entry
-	if _, ok := store.Consume(token); ok {
+	if _, _, ok := store.Consume(token); ok {
 		t.Fatal("expired ticket accepted")
 	}
 	if len(store.tickets) != 0 {
 		t.Fatal("expired ticket retained")
+	}
+}
+
+func TestWSTicketBindsConversationAndInvalidatesOnlyItsMember(t *testing.T) {
+	store := NewWSTicketStore()
+	group, other := "10000000-0000-0000-0000-000000000001", "10000000-0000-0000-0000-000000000002"
+	issue := func(sub string, channel *string) string {
+		token, err := store.Issue(&model.User{AutheliaSub: sub}, channel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	removed := issue("cat", &group)
+	kept := map[string]*string{issue("cat", nil): nil, issue("cat", &other): &other, issue("peer", &group): &group}
+	store.Invalidate(group, "cat")
+	store.Invalidate("", "cat") // never a wildcard for the lounge
+	if _, _, ok := store.Consume(removed); ok {
+		t.Fatal("removed member's ticket survived")
+	}
+	for token, want := range kept {
+		_, got, ok := store.Consume(token)
+		if !ok || (got == nil) != (want == nil) || (got != nil && *got != *want) {
+			t.Fatalf("unrelated ticket lost or rebound: ok=%v got=%v want=%v", ok, got, want)
+		}
 	}
 }

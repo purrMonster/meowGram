@@ -17,7 +17,8 @@
 
   <!-- Standard & PWA meta tags -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#6750A4">
+  <meta name="theme-color" content="#46328F" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#221B3D" media="(prefers-color-scheme: dark)">
 
   <title>meowGram</title>
   <link rel="icon" type="image/png" href="favicon.png"/>
@@ -33,8 +34,8 @@
   </script>
   <!-- Logo splash until Flutter paints its first frame. -->
   <style>
-    body { margin: 0; background: #FDF8FF; }
-    @media (prefers-color-scheme: dark) { body { background: #141218; } }
+    body { margin: 0; background: #46328F; }
+    @media (prefers-color-scheme: dark) { body { background: #221B3D; } }
     #splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
     #splash img { width: 96px; height: 96px; border-radius: 22.5%; }
   </style>

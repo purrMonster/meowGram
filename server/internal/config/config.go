@@ -13,32 +13,37 @@ import (
 
 // Config represents runtime configuration loaded strictly from environment variables and .env files.
 type Config struct {
-	BotAuth              BotAuth
-	SendEndpoint         string
-	IdempotencyRetention time.Duration
-	RateLimits           RateLimits
-	Port                 string
-	AppDomain            string
-	CORSOrigins          []string
-	Environment          string
-	LogLevel             string
-	DatabaseURL          string
-	AutheliaDomain       string
-	AutheliaIssuer       string
-	AutheliaJWKSURL      string
-	AutheliaClientID     string
-	AutheliaAudience     string
-	GoogleCredentials    string
-	SyncEndpoint         string
-	HealthEndpoint       string
-	WSEndpoint           string
-	WSTicketEndpoint     string
-	PushDeviceEndpoint   string
-	ImmichDomain         string
-	ImmichAPIURL         string
-	ReadTimeout          time.Duration
-	WriteTimeout         time.Duration
-	IdleTimeout          time.Duration
+	ConversationsEndpoint string
+	PrincipalsEndpoint    string
+	BotAuth               BotAuth
+	SendEndpoint          string
+	IdempotencyRetention  time.Duration
+	RateLimits            RateLimits
+	Port                  string
+	AppDomain             string
+	CORSOrigins           []string
+	Environment           string
+	LogLevel              string
+	DatabaseURL           string
+	AutheliaDomain        string
+	AutheliaIssuer        string
+	AutheliaJWKSURL       string
+	AutheliaClientID      string
+	AutheliaAudience      string
+	GoogleCredentials     string
+	Ntfy                  Ntfy
+	PushCoalesceInterval  time.Duration
+	Media                 Media
+	SyncEndpoint          string
+	HealthEndpoint        string
+	WSEndpoint            string
+	WSTicketEndpoint      string
+	PushDeviceEndpoint    string
+	ImmichDomain          string
+	ImmichAPIURL          string
+	ReadTimeout           time.Duration
+	WriteTimeout          time.Duration
+	IdleTimeout           time.Duration
 }
 
 // Load populates and validates Config from process environment and candidate .env files.
@@ -245,6 +250,14 @@ func Load() (*Config, error) {
 	idleTimeout := parseDurationSeconds(os.Getenv("IDLE_TIMEOUT_SECONDS"), 60*time.Second)
 
 	googleCredentials := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")
+	ntfy, pushInterval, err := loadPush()
+	if err != nil {
+		return nil, err
+	}
+	media, err := loadMedia(immichAPIURL)
+	if err != nil {
+		return nil, err
+	}
 	limits, err := loadRateLimits()
 	if err != nil {
 		return nil, err
@@ -253,12 +266,18 @@ func Load() (*Config, error) {
 	if botAuth.Enabled && (limits.APIPerMinute < 30 || limits.GlobalPerMinute < 60) {
 		return nil, errors.New("bot API budget must be at least 30/min and shared ingress at least 60/min")
 	}
-	for _, reserved := range []string{"/api/ws-ticket", wsTicketEndpoint, "/ws", wsEndpoint, "/api/push/devices", normalizePath(os.Getenv("PUSH_DEVICE_ENDPOINT"), "/api/push/devices"), "/healthz", healthEndpoint, "/api/client-config"} {
+	for _, reserved := range []string{"/api/ws-ticket", wsTicketEndpoint, "/ws", wsEndpoint, "/api/push/devices", normalizePath(os.Getenv("PUSH_DEVICE_ENDPOINT"), "/api/push/devices"), "/healthz", healthEndpoint, "/api/client-config", "/api/media"} {
 		if sendEndpoint == reserved {
 			return nil, errors.New("MESSAGE_SEND_ENDPOINT conflicts with a reserved route")
 		}
 	}
+	conversationsEndpoint := normalizePath(os.Getenv("CONVERSATIONS_ENDPOINT"), "/api/conversations")
+	principalsEndpoint := normalizePath(os.Getenv("PRINCIPALS_ENDPOINT"), "/api/principals")
+	if err := ValidateConversationEndpoints(conversationsEndpoint, principalsEndpoint, "/api/messages", sendEndpoint, "/api/messages/sync", syncEndpoint, "/api/ws-ticket", wsTicketEndpoint, "/ws", wsEndpoint, "/api/push/devices", normalizePath(os.Getenv("PUSH_DEVICE_ENDPOINT"), "/api/push/devices"), "/healthz", healthEndpoint, "/api/client-config", "/api/media"); err != nil {
+		return nil, err
+	}
 	return &Config{
+		ConversationsEndpoint: conversationsEndpoint, PrincipalsEndpoint: principalsEndpoint,
 		BotAuth: botAuth, SendEndpoint: sendEndpoint, IdempotencyRetention: retention,
 		RateLimits:         limits,
 		Port:               port,
@@ -280,9 +299,10 @@ func Load() (*Config, error) {
 		ImmichDomain:       immichDomain,
 		ImmichAPIURL:       immichAPIURL,
 		GoogleCredentials:  googleCredentials,
-		ReadTimeout:        readTimeout,
-		WriteTimeout:       writeTimeout,
-		IdleTimeout:        idleTimeout,
+		Ntfy:               ntfy, PushCoalesceInterval: pushInterval, Media: media,
+		ReadTimeout:  readTimeout,
+		WriteTimeout: writeTimeout,
+		IdleTimeout:  idleTimeout,
 	}, nil
 }
 

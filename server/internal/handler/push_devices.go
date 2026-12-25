@@ -11,7 +11,7 @@ import (
 )
 
 type DeviceRegistry interface {
-	Register(context.Context, string, string, time.Time) error
+	Register(ctx context.Context, sub, token string, conversations bool, expiry time.Time) error
 	Unregister(context.Context, string, string) error
 }
 
@@ -29,7 +29,10 @@ func PushDeviceHandler(registry DeviceRegistry) http.HandlerFunc {
 			return
 		}
 		var input struct {
-			Token string `json:"token"`
+			Token        string `json:"token"`
+			Capabilities *struct {
+				Conversations bool `json:"conversations"`
+			} `json:"capabilities"`
 		}
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 		decoder.DisallowUnknownFields()
@@ -41,13 +44,19 @@ func PushDeviceHandler(registry DeviceRegistry) http.HandlerFunc {
 			http.Error(w, "Invalid device registration", 400)
 			return
 		}
+		// Only an app that declares it gets group alerts; DELETE takes a token alone.
+		conversations := input.Capabilities != nil && input.Capabilities.Conversations
+		if input.Capabilities != nil && r.Method == http.MethodDelete {
+			http.Error(w, "Invalid device registration", 400)
+			return
+		}
 		if input.Token == "" || len(input.Token) > 4096 || strings.ContainsAny(input.Token, " \t\r\n") {
 			http.Error(w, "Invalid device token", 400)
 			return
 		}
 		var err error
 		if r.Method == http.MethodPut {
-			err = registry.Register(r.Context(), user.AutheliaSub, input.Token, time.Now().Add(24*time.Hour))
+			err = registry.Register(r.Context(), user.AutheliaSub, input.Token, conversations, time.Now().Add(24*time.Hour))
 		} else {
 			err = registry.Unregister(r.Context(), user.AutheliaSub, input.Token)
 		}

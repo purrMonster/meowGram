@@ -2,6 +2,7 @@ import 'dart:ui' show Color;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:meowgram_client/src/config/app_config.dart';
 import 'package:meowgram_client/src/models/chat_message.dart';
 
 /// Local OS notifications for incoming chat messages.
@@ -24,8 +25,10 @@ class NotificationService {
   /// Updated from `didChangeAppLifecycleState`.
   bool appInForeground = true;
 
+  /// Off where the ntfy app shows the alerts instead.
   static bool get isSupportedPlatform =>
       !kIsWeb &&
+      !AppConfig.usesNtfyApp &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.macOS);
@@ -48,7 +51,7 @@ class NotificationService {
         macOS: darwin,
       ),
       onDidReceiveNotificationResponse: (details) {
-        // Tapping the notification simply opens the app on the lounge.
+        // Tapping the notification simply opens the app.
       },
     );
 
@@ -63,7 +66,24 @@ class NotificationService {
     _isInitialized = true;
   }
 
-  Future<void> showMessageNotification(ChatMessage message) async {
+  /// [place] names the conversation: "the lounge" or the group's title.
+  Future<void> showMessageNotification(
+    ChatMessage message, {
+    String place = 'the lounge',
+  }) =>
+      _show(message, '@${message.username ?? 'someone'} in $place');
+
+  /// One alert for several messages, which may be from different conversations.
+  Future<void> showSummary(int count, ChatMessage latest) => _show(
+        ChatMessage(
+          id: latest.id,
+          textContent: '$count new messages',
+          createdAt: latest.createdAt,
+        ),
+        AppConfig.appName,
+      );
+
+  Future<void> _show(ChatMessage message, String title) async {
     if (!isSupportedPlatform || appInForeground) return;
     if (!_isInitialized) await initialize();
 
@@ -81,19 +101,19 @@ class NotificationService {
         presentAlert: true,
         presentBadge: true,
         presentSound: true,
-        threadIdentifier: 'lounge',
+        threadIdentifier: 'messages',
       ),
       macOS: DarwinNotificationDetails(
         presentAlert: true,
         presentBadge: true,
         presentSound: true,
-        threadIdentifier: 'lounge',
+        threadIdentifier: 'messages',
       ),
     );
 
     await _plugin.show(
       id: notificationIdFor(message),
-      title: '@${message.username ?? 'someone'} in the lounge',
+      title: title,
       body: message.textContent,
       notificationDetails: details,
     );

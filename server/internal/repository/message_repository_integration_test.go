@@ -84,33 +84,33 @@ func TestPostgresDeviceOwnershipAndExpiry(t *testing.T) {
 		}
 	}
 	repo := NewDeviceRepository(db)
-	if err := repo.Register(ctx, "device-user-a", "scratch-device-active", time.Now().Add(time.Hour)); err != nil {
+	if err := repo.Register(ctx, "device-user-a", "scratch-device-active", false, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.Register(ctx, "device-user-a", "scratch-device-expired", time.Now().Add(-time.Hour)); err != nil {
+	if err := repo.Register(ctx, "device-user-a", "scratch-device-expired", false, time.Now().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.Unregister(ctx, "device-user-b", "scratch-device-active"); err != nil {
 		t.Fatal(err)
 	}
-	devices, err := repo.ActiveAfter(ctx, 0)
+	devices, err := repo.AlertTargets(ctx, nil, "", 0)
 	if err != nil || len(devices) != 1 || devices[0].Token != "scratch-device-active" {
 		t.Fatalf("expiry or owner isolation failed: count=%d err=%v", len(devices), err)
 	}
-	if err := repo.Register(ctx, "device-user-b", "scratch-device-active", time.Now().Add(time.Hour)); err != nil {
+	if err := repo.Register(ctx, "device-user-b", "scratch-device-active", false, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.Unregister(ctx, "device-user-a", "scratch-device-active"); err != nil {
 		t.Fatal(err)
 	}
-	devices, err = repo.ActiveAfter(ctx, 0)
+	devices, err = repo.AlertTargets(ctx, nil, "", 0)
 	if err != nil || len(devices) != 1 {
 		t.Fatal("old owner revoked transferred registration")
 	}
 	if err := repo.Unregister(ctx, "device-user-b", "scratch-device-active"); err != nil {
 		t.Fatal(err)
 	}
-	devices, err = repo.ActiveAfter(ctx, 0)
+	devices, err = repo.AlertTargets(ctx, nil, "", 0)
 	if err != nil || len(devices) != 0 {
 		t.Fatal("logout did not revoke registration")
 	}

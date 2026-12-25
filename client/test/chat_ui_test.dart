@@ -5,6 +5,7 @@ import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
 import 'package:meowgram_client/src/screens/chat_screen.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
+import 'package:meowgram_client/src/storage/account_store.dart';
 import 'package:meowgram_client/src/storage/local_message_repository.dart';
 import 'package:meowgram_client/src/widgets/chat_input_bar.dart';
 import 'package:meowgram_client/src/widgets/message_bubble.dart';
@@ -100,12 +101,12 @@ void main() {
 
   group('ChatBloc Logic & Cache-to-Live Handoff Tests', () {
     late FakeWebSocketService fakeService;
-    late MemoryLocalMessageRepository fakeLocalRepo;
+    late LocalMessageRepository fakeLocalRepo;
     late ChatBloc chatBloc;
 
     setUp(() {
       fakeService = FakeWebSocketService();
-      fakeLocalRepo = MemoryLocalMessageRepository();
+      fakeLocalRepo = AccountStore.memory().messages(null);
       chatBloc = ChatBloc(
         socketService: fakeService,
         localRepo: fakeLocalRepo,
@@ -134,7 +135,7 @@ void main() {
         textContent: 'Offline cached message',
         createdAt: DateTime.parse('2026-10-01T10:00:00Z'),
       );
-      await fakeLocalRepo.saveMessage(cachedMsg);
+      await fakeLocalRepo.saveMessages([cachedMsg]);
 
       // 2. Initialize Bloc
       chatBloc.add(const ChatInitializeRequested(accessToken: 'dummy_token'));
@@ -232,7 +233,8 @@ void main() {
       expect(find.text('My own message'), findsOneWidget);
       // Sender label should be omitted for self to reduce noise
       expect(find.text('@whiskers'), findsNothing);
-      expect(find.byIcon(Icons.done_all_rounded), findsOneWidget);
+      // Nothing tells the app who has read it, so it must not claim so.
+      expect(find.byIcon(Icons.done_all_rounded), findsNothing);
 
       final align = tester.widget<Align>(find.byType(Align));
       expect(align.alignment, equals(Alignment.centerRight));
@@ -329,7 +331,7 @@ void main() {
         (WidgetTester tester) async {
       final authController = AuthController();
       final fakeService = FakeWebSocketService();
-      final fakeLocalRepo = MemoryLocalMessageRepository();
+      final fakeLocalRepo = AccountStore.memory().messages(null);
       final chatBloc = ChatBloc(
         socketService: fakeService,
         localRepo: fakeLocalRepo,
@@ -341,7 +343,6 @@ void main() {
             authController: authController,
             socketService: fakeService,
             chatBloc: chatBloc,
-            activeRoom: 'general-lounge',
           ),
         ),
       );
@@ -350,7 +351,7 @@ void main() {
 
       expect(find.text('# general-lounge'), findsOneWidget);
       expect(find.byType(ChatInputBar), findsOneWidget);
-      expect(find.text('Purr... 😺'), findsWidgets);
+      expect(find.text('Purr… 😺'), findsWidgets);
 
       // Emit a message via socket service
       fakeService.emitMessage(

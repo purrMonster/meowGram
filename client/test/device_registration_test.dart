@@ -15,7 +15,11 @@ void main() {
           calls.add(request.method);
           expect(request.headers['authorization'], 'Bearer scratch-bearer');
           expect(request.url.query, isEmpty);
-          expect(jsonDecode(request.body), {'token': 'scratch-device'});
+          expect(jsonDecode(request.body), {
+            'token': 'scratch-device',
+            if (request.method == 'PUT')
+              'capabilities': {'conversations': true},
+          });
           return http.Response('', 204);
         }),
       );
@@ -24,6 +28,18 @@ void main() {
       expect(calls, ['PUT', 'DELETE']);
     },
   );
+  test('registers without the capability on a server before 2.1', () async {
+    final bodies = <Object?>[];
+    final registry = DeviceRegistrationClient(
+      client: MockClient((request) async {
+        final body = jsonDecode(request.body) as Map;
+        bodies.add(body);
+        return http.Response('', body.containsKey('capabilities') ? 400 : 204);
+      }),
+    );
+    await registry.register('scratch-device', 'scratch-bearer');
+    expect(bodies.last, {'token': 'scratch-device'});
+  });
   test(
     'refuses empty authentication and reports provider failures without body',
     () async {

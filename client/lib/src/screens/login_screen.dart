@@ -4,7 +4,8 @@ import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/auth/auth_state.dart';
 import 'package:meowgram_client/src/config/app_config.dart';
 import 'package:meowgram_client/src/config/server_config_controller.dart';
-import 'package:meowgram_client/src/widgets/meowgram_logo.dart';
+import 'package:meowgram_client/src/theme/app_theme.dart';
+import 'package:meowgram_client/src/widgets/welcome_layout.dart';
 
 class LoginScreen extends StatelessWidget {
   final AuthController authController;
@@ -34,291 +35,156 @@ class LoginScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final server = serverConfig;
-    final canChangeServer =
-        server != null && !kIsWeb && !AppConfig.hasBuiltInServer;
+    return WelcomeLayout(
+      title: 'meowGram',
+      subtitle: 'The cat lounge for your household',
+      children: [
+        ListenableBuilder(
+          listenable: server == null
+              ? authController
+              : Listenable.merge([authController, server]),
+          builder: (context, _) => _panel(context),
+        ),
+      ],
+    );
+  }
 
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 24.0, vertical: 32.0),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: AnimatedBuilder(
-                animation: server == null
-                    ? authController
-                    : Listenable.merge([authController, server]),
-                builder: (context, _) {
-                  final isAuthenticating =
-                      authController.status == AuthStatus.authenticating ||
-                          (server?.isLoading ?? false);
-                  final hasError = authController.status == AuthStatus.error ||
-                      (server != null && !server.isReady && server.error != null);
-                  final errorText = authController.status == AuthStatus.error
-                      ? authController.lastError
-                      : server?.error;
+  Widget _panel(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final server = serverConfig;
+    final signInFailed = authController.status == AuthStatus.error;
+    final error = signInFailed
+        ? authController.lastError ?? 'Signing in didn’t work. Try again.'
+        : server != null && !server.isReady
+            ? server.error
+            : null;
+    final busy = authController.status == AuthStatus.authenticating ||
+        (server?.isLoading ?? false);
 
-                  return Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Brand Header
-                      const Center(
-                        child: MeowGramLogo(size: 96, elevated: true),
-                      ),
-                      const SizedBox(height: 20),
-                      Text(
-                        'meowGram',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Cross-Platform Realtime Cat Lounge',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      const SizedBox(height: 28),
-
-                      // Environment Target Contract Card
-                      Card(
-                        elevation: 0,
-                        color: theme.colorScheme.surfaceContainerHighest
-                            .withValues(alpha: 0.5),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side: BorderSide(
-                            color: theme.colorScheme.outlineVariant
-                                .withValues(alpha: 0.5),
-                          ),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(16.0),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.verified_user_rounded,
-                                    size: 18,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Authelia OIDC & Target Contract',
-                                      style:
-                                          theme.textTheme.labelLarge?.copyWith(
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8, vertical: 2),
-                                    decoration: BoxDecoration(
-                                      color: theme.colorScheme.primaryContainer,
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    child: Text(
-                                      AppConfig.environment.toUpperCase(),
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w700,
-                                        color: theme
-                                            .colorScheme.onPrimaryContainer,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const Divider(height: 20),
-                              _ConfigRow(
-                                  label: 'Domain', value: AppConfig.appDomain),
-                              const SizedBox(height: 6),
-                              _ConfigRow(
-                                  label: 'Auth Domain',
-                                  value: AppConfig.autheliaDomain),
-                              const SizedBox(height: 6),
-                              _ConfigRow(
-                                  label: 'Issuer',
-                                  value: AppConfig.autheliaIssuerUrl),
-                              const SizedBox(height: 6),
-                              _ConfigRow(
-                                  label: 'API Base',
-                                  value: AppConfig.apiBaseUrl),
-                              const SizedBox(height: 6),
-                              _ConfigRow(
-                                  label: 'Client ID',
-                                  value: AppConfig.autheliaClientId),
-                              const SizedBox(height: 6),
-                              _ConfigRow(
-                                  label: 'Redirect',
-                                  value: AppConfig.authRedirectUri),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 24),
-
-                      // Error message banner if authentication failed
-                      if (hasError) ...[
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.errorContainer,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                                color:
-                                    theme.colorScheme.error.withValues(alpha: 0.3)),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(Icons.error_outline_rounded,
-                                  color: theme.colorScheme.error, size: 20),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  errorText ?? 'Authentication failed',
-                                  style: TextStyle(
-                                      color: theme.colorScheme.onErrorContainer,
-                                      fontSize: 13),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                      ],
-
-                      // Single "Login with purrBrews" Action Button
-                      if (isAuthenticating) ...[
-                        Container(
-                          padding: const EdgeInsets.all(20),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainerHighest
-                                .withValues(alpha: 0.3),
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                                color: theme.colorScheme.outlineVariant),
-                          ),
-                          child: Column(
-                            children: [
-                              const SizedBox(
-                                width: 28,
-                                height: 28,
-                                child:
-                                    CircularProgressIndicator(strokeWidth: 3),
-                              ),
-                              const SizedBox(height: 16),
-                              Text(
-                                'Connecting to purrBrews Authelia...',
-                                style: theme.textTheme.titleSmall
-                                    ?.copyWith(fontWeight: FontWeight.bold),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'Please complete authentication in your browser window.',
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ] else ...[
-                        FilledButton.icon(
-                          onPressed: _login,
-                          icon: const Icon(Icons.login_rounded, size: 20),
-                          label: const Text(
-                            'Login with purrBrews',
-                            style: TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.bold),
-                          ),
-                          style: FilledButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 18),
-                            backgroundColor: const Color(0xFF6750A4),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                        ),
-                        if (canChangeServer) ...[
-                          const SizedBox(height: 8),
-                          TextButton.icon(
-                            onPressed: _changeServer,
-                            icon: const Icon(Icons.dns_rounded, size: 18),
-                            label: const Text('Change server'),
-                          ),
-                        ],
-                      ],
-
-                      const SizedBox(height: 24),
-                      Text(
-                        'Zero local credentials. Powered by OAuth 2.0 PKCE & Authelia OIDC.',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.outline,
-                        ),
-                      ),
-                    ],
-                  );
-                },
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (error != null) ...[
+          Semantics(
+            liveRegion: true,
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.errorContainer,
+                borderRadius: BorderRadius.circular(Corners.control),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline_rounded,
+                    color: colors.onErrorContainer,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      error,
+                      style: theme.textTheme.bodyMedium!
+                          .copyWith(color: colors.onErrorContainer),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
+          const SizedBox(height: 16),
+        ],
+        if (busy) ...[
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(8),
+              child: SizedBox.square(
+                dimension: 28,
+                child: CircularProgressIndicator(strokeWidth: 3),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Waiting for purrBrews',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleSmall,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Finish signing in on the page that opened.',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium!
+                .copyWith(color: colors.onSurfaceVariant),
+          ),
+          const SizedBox(height: 8),
+        ] else ...[
+          FilledButton(
+            onPressed: _login,
+            child: const Text('Login with purrBrews'),
+          ),
+          if (server != null && !kIsWeb && !AppConfig.hasBuiltInServer) ...[
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _changeServer,
+              child: const Text('Change server'),
+            ),
+          ],
+        ],
+        const SizedBox(height: 8),
+        // For finding out why signing in fails, not for every day.
+        Theme(
+          data: theme.copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            title: Text(
+              'Server details',
+              style: theme.textTheme.labelMedium!
+                  .copyWith(color: colors.onSurfaceVariant),
+            ),
+            tilePadding: const EdgeInsets.symmetric(horizontal: 8),
+            childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+            children: [
+              _Detail(label: 'Server', value: AppConfig.apiBaseUrl),
+              _Detail(label: 'Sign-in', value: AppConfig.autheliaIssuerUrl),
+              _Detail(label: 'Client ID', value: AppConfig.autheliaClientId),
+              _Detail(label: 'Returns to', value: AppConfig.authRedirectUri),
+              const _Detail(label: 'Build', value: AppConfig.environment),
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }
 
-class _ConfigRow extends StatelessWidget {
+class _Detail extends StatelessWidget {
   final String label;
   final String value;
 
-  const _ConfigRow({required this.label, required this.value});
+  const _Detail({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 80,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              color: theme.colorScheme.onSurfaceVariant,
-              fontWeight: FontWeight.w500,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 88,
+            child: Text(
+              label,
+              style: theme.textTheme.bodySmall!
+                  .copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
           ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            style: TextStyle(
-              fontSize: 11,
-              fontFamily: 'monospace',
-              fontWeight: FontWeight.w600,
-              color: theme.colorScheme.onSurface,
-            ),
-          ),
-        ),
-      ],
+          Expanded(child: Text(value, style: theme.textTheme.bodySmall)),
+        ],
+      ),
     );
   }
 }

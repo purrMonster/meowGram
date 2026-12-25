@@ -22,6 +22,8 @@ class ServerProfile {
   final String syncPath;
   final String pushDevicesPath;
   final String healthPath;
+  final String conversationsPath;
+  final String principalsPath;
 
   const ServerProfile({
     required this.baseUrl,
@@ -32,6 +34,8 @@ class ServerProfile {
     this.syncPath = '/api/messages/sync',
     this.pushDevicesPath = '/api/push/devices',
     this.healthPath = '/healthz',
+    this.conversationsPath = '/api/conversations',
+    this.principalsPath = '/api/principals',
   });
 
   Uri get _base => Uri.parse(baseUrl);
@@ -82,6 +86,8 @@ class ServerProfile {
       syncPath: path('sync_path', '/api/messages/sync'),
       pushDevicesPath: path('push_devices_path', '/api/push/devices'),
       healthPath: path('health_path', '/healthz'),
+      conversationsPath: path('conversations_path', '/api/conversations'),
+      principalsPath: path('principals_path', '/api/principals'),
     );
   }
 
@@ -94,6 +100,8 @@ class ServerProfile {
         'sync_path': syncPath,
         'push_devices_path': pushDevicesPath,
         'health_path': healthPath,
+        'conversations_path': conversationsPath,
+        'principals_path': principalsPath,
       };
 
   static ServerProfile? fromJson(Map<String, dynamic> json) {

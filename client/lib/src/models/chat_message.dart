@@ -39,6 +39,46 @@ class UserPresence {
   int get hashCode => username.hashCode ^ sub.hashCode ^ isOnline.hashCode;
 }
 
+/// The photo or video of a message. The file itself is read from the server.
+class MessageMedia {
+  final String id;
+  final bool isVideo;
+
+  /// What the person wrote with it, possibly empty.
+  final String caption;
+
+  const MessageMedia({
+    required this.id,
+    this.isVideo = false,
+    this.caption = '',
+  });
+
+  static MessageMedia? fromJson(Object? json) {
+    if (json is! Map || json['id'] is! String) return null;
+    return MessageMedia(
+      id: json['id'] as String,
+      isVideo: json['kind'] == 'video',
+      caption: json['caption'] as String? ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'kind': isVideo ? 'video' : 'image',
+        'caption': caption,
+      };
+
+  @override
+  bool operator ==(Object other) =>
+      other is MessageMedia &&
+      other.id == id &&
+      other.isVideo == isVideo &&
+      other.caption == caption;
+
+  @override
+  int get hashCode => Object.hash(id, isVideo, caption);
+}
+
 /// Represents a realtime chat message in meowGram.
 ///
 /// Complies with the WebSocket wire protocol defined in Epic 1.3:
@@ -59,6 +99,13 @@ class ChatMessage {
   final String type;
   final List<UserPresence> users;
 
+  /// The group this message belongs to; null is the lounge (and what every
+  /// server before 2.1 sends).
+  final String? channelId;
+
+  /// Set for a photo or video. [textContent] then says the same in words.
+  final MessageMedia? media;
+
   const ChatMessage({
     this.id,
     this.senderId,
@@ -68,7 +115,15 @@ class ChatMessage {
     required this.createdAt,
     this.type = 'chat',
     this.users = const [],
+    this.channelId,
+    this.media,
   });
+
+  /// Timeline order: server time, then id for messages in the same instant.
+  static int compare(ChatMessage a, ChatMessage b) {
+    final byTime = a.createdAt.compareTo(b.createdAt);
+    return byTime != 0 ? byTime : (a.id ?? '').compareTo(b.id ?? '');
+  }
 
   /// Backwards-compatibility getter for legacy ChatMessage callers.
   String get text => textContent;
@@ -125,6 +180,8 @@ class ChatMessage {
       type: (json['type'] as String?) ?? 'chat',
       createdAt: parsedDate,
       users: usersList,
+      channelId: json['channel_id'] as String?,
+      media: MessageMedia.fromJson(json['media']),
     );
   }
 
@@ -138,6 +195,8 @@ class ChatMessage {
       'text_content': textContent,
       'type': type,
       'created_at': createdAt.toUtc().toIso8601String(),
+      if (channelId != null) 'channel_id': channelId,
+      if (media != null) 'media': media!.toJson(),
       if (users.isNotEmpty) 'users': users.map((u) => u.toJson()).toList(),
     };
   }
@@ -152,6 +211,8 @@ class ChatMessage {
           senderKind == other.senderKind &&
           textContent == other.textContent &&
           createdAt == other.createdAt &&
+          channelId == other.channelId &&
+          media == other.media &&
           type == other.type;
 
   @override
@@ -161,5 +222,7 @@ class ChatMessage {
       senderKind.hashCode ^
       textContent.hashCode ^
       createdAt.hashCode ^
+      channelId.hashCode ^
+      media.hashCode ^
       type.hashCode;
 }

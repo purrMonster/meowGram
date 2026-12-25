@@ -1,7 +1,7 @@
 name: meowgram_client
 description: "meowGram cross-platform chat client (Flutter)"
 publish_to: "none"
-version: 2.0.0+4
+version: 3.0.0+5
 
 environment:
   sdk: ^3.5.0
@@ -21,10 +21,12 @@ dependencies:
   hive: ^2.2.3
   hive_flutter: ^1.1.0
   http: ^1.6.0
+  image_picker: ^1.2.4
   intl: ^0.20.3
   jose: ^0.3.5+2
   openid_client: ^0.4.10+2
   url_launcher: ^6.3.3
+  video_player: ^2.14.1
   web: ^1.1.1
   web_socket_channel: ^3.0.3
   workmanager: ^0.10.10
@@ -63,4 +65,15 @@ flutter:
   uses-material-design: true
   assets:
     - assets/brand/logo.png
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans-Regular.ttf
+        - asset: assets/fonts/PlusJakartaSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/PlusJakartaSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlusJakartaSans-Bold.ttf
+          weight: 700
 
