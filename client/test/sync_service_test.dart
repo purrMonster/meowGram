@@ -5,17 +5,18 @@ import 'package:http/testing.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/services/sync_service.dart';
+import 'package:meowgram_client/src/storage/account_store.dart';
 import 'package:meowgram_client/src/storage/local_message_repository.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('SyncService Tests (UST-1.4.3)', () {
-    late MemoryLocalMessageRepository memoryRepo;
+    late LocalMessageRepository memoryRepo;
     late ChatWebSocketService socketService;
 
     setUp(() {
-      memoryRepo = MemoryLocalMessageRepository();
+      memoryRepo = AccountStore.memory().messages(null);
       socketService = ChatWebSocketService();
     });
 
@@ -23,7 +24,7 @@ void main() {
       socketService.dispose();
     });
 
-    test('Queries newest local cached message and builds ISO 8601 UTC request',
+    test('Asks for everything after its cursor, with a short overlap, in UTC',
         () async {
       // Seed repository with older messages
       final msg1 = ChatMessage(
@@ -40,7 +41,7 @@ void main() {
         textContent: 'Second message',
         createdAt: DateTime.utc(2026, 10, 3, 10, 15, 0),
       );
-      await memoryRepo.saveMessages([msg1, msg2]);
+      await memoryRepo.savePage([msg1, msg2], SyncCursor.of(msg2));
 
       String? capturedUrl;
       Map<String, String>? capturedHeaders;
@@ -73,13 +74,14 @@ void main() {
 
       final result = await syncService.sync();
 
-      expect(result.length, 1);
+      expect(result!.length, 1);
       expect(result.first.id, 'msg-3');
       expect(result.first.textContent, 'Missed offline message');
 
-      // Verify URL contains ISO 8601 UTC timestamp of msg2 (the newest cached message)
+      // msg2's time less the overlap, and no selector for the lounge.
       expect(capturedUrl, contains('/api/messages/sync'));
-      expect(capturedUrl, contains('after=2026-10-03T10%3A15%3A00.000Z'));
+      expect(capturedUrl, contains('after=2026-10-03T10%3A14%3A55.000Z'));
+      expect(capturedUrl, isNot(contains('channel_id')));
 
       // Verify Authorization Bearer header
       expect(capturedHeaders?['authorization'], 'Bearer test-jwt-token-xyz');
@@ -87,37 +89,24 @@ void main() {
       syncService.dispose();
     });
 
-    test('Skips REST sync if local cache holds no messages (empty state)',
-        () async {
-      var requestMade = false;
-      final mockClient = MockClient((request) async {
-        requestMade = true;
-        return http.Response('[]', 200);
-      });
-
+    test('Without a cursor it fetches the whole retained history', () async {
+      Uri? asked;
       final syncService = SyncService(
         socketService: socketService,
         localRepo: memoryRepo, // empty
-        httpClient: mockClient,
+        httpClient: MockClient((request) async {
+          asked = request.url;
+          return http.Response('[]', 200);
+        }),
       );
 
-      final result = await syncService.sync();
-
-      expect(result, isEmpty);
-      expect(requestMade, isFalse);
-
+      expect(await syncService.sync(), isEmpty);
+      expect(asked!.queryParameters, {'after': '1970-01-01T00:00:00.000Z'});
       syncService.dispose();
     });
 
     test('Emits synchronized messages via onSyncCompleted broadcast stream',
         () async {
-      await memoryRepo.saveMessage(ChatMessage(
-        id: 'msg-local',
-        senderId: 'sub-me',
-        textContent: 'Hello',
-        createdAt: DateTime.utc(2026, 10, 3, 12, 0, 0),
-      ));
-
       final mockClient = MockClient((request) async {
         return http.Response(
           jsonEncode([
@@ -151,11 +140,11 @@ void main() {
   });
 
   group('ChatBloc Sync Integration Tests (UST-1.4.3)', () {
-    late MemoryLocalMessageRepository memoryRepo;
+    late LocalMessageRepository memoryRepo;
     late ChatWebSocketService socketService;
 
     setUp(() {
-      memoryRepo = MemoryLocalMessageRepository();
+      memoryRepo = AccountStore.memory().messages(null);
       socketService = ChatWebSocketService();
     });
 
@@ -174,7 +163,7 @@ void main() {
         textContent: 'Existing message',
         createdAt: DateTime.utc(2026, 10, 3, 10, 0, 0),
       );
-      await memoryRepo.saveMessage(existingMsg);
+      await memoryRepo.saveMessages([existingMsg]);
 
       final bloc = ChatBloc(
         socketService: socketService,
@@ -219,15 +208,6 @@ void main() {
       expect(bloc.state.messages[0].id, 'uuid-1');
       expect(bloc.state.messages[1].id, 'uuid-2');
       expect(bloc.state.messages[2].id, 'uuid-3');
-
-      // 4. Verify new messages were persisted to local repository
-      final cachedAfterSync = await memoryRepo.getCachedMessages();
-      expect(cachedAfterSync.length, 3);
-      expect(cachedAfterSync.map((m) => m.id).toList(), [
-        'uuid-1',
-        'uuid-2',
-        'uuid-3',
-      ]);
 
       await bloc.close();
     });

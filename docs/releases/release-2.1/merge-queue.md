@@ -1,12 +1,11 @@
-# R2.1 merge queue
+# Merge queue
 
-Only the owner merges. Product/process decisions from the review are APPROVED;
-this revision still needs review and does not authorize implementation.
+Only the owner merges. Updated 2026-12-24.
 
-1. #51 docs/r2.1-plan → main | after merged #50 | revised lounge + groups plan,
-   exact API/reuse/member-sync/mute/pourOver contract and verification gates.
-   Draft: https://github.com/purrMonster/meowGram/pull/51
+1. v3, branch `claude/project-thread-dh1wxx` into `release/r2.1`. It contains epics 2
+   to 5 of R2.1, media and the new look in one pull request.
+2. `release/r2.1` into `main`, then the tag `v3.0.0`, when the owner wants the release.
 
-STOP after pushing this revision and updating #51. Create release/r2.1 and declared
-epic/task layers only after explicit implementation authorization. No new PR.
-R2 publication queue entry is complete (#50); media remains outside R2.1.
+Merged since the last version of this file: #58, #59 and #60 (epic work) and #61.
+The per-epic branches and sync pull requests planned in October are not needed any
+more. `rescue/feat/tabbytally-review-integration` stays archive-only: never merge it.

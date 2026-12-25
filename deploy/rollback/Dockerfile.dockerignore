@@ -4,3 +4,4 @@
 server/.env*
 server/bin
 server/*.exe
+!deploy/scripts/return_to_2.0.0.sql

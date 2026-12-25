@@ -421,7 +421,8 @@ Mobile software keyboards require dynamic layout insets to avoid obstructing the
 | `GOOGLE_APPLICATION_CREDENTIALS` | *(unset)* | `/run/secrets/fcm-service-account.json` | Path to FCM service-account JSON. Compose passes the path and mounts `deploy/secrets` read-only. |
 | `MIGRATIONS_PATH` | `/migrations` (image) | `/migrations` | Directory of `golang-migrate` SQL files; migrations run at every startup. |
 | `READ_TIMEOUT_SECONDS` / `WRITE_TIMEOUT_SECONDS` / `IDLE_TIMEOUT_SECONDS` | `15` / `15` / `60` | same | `http.Server` timeouts. |
-| `IMMICH_DOMAIN` / `IMMICH_API_URL` | *(unset)* | deployment-specific | R3 (deferred media). No default; the API key belongs on the server, never in a client define. |
+| `MEDIA_*`, `IMMICH_*` | off | deployment-specific | Photos and videos, see the [media contract](docs/releases/release-3/media-contract.md). The API key is read from `IMMICH_API_KEY_FILE` on the server, never from a client define. |
+| `NTFY_*`, `PUSH_COALESCE_INTERVAL` | off | deployment-specific | iPhone alerts, see the [alerts contract](docs/releases/release-3/alerts-contract.md). |
 | `AUTHELIA_JWKS_URL` | *(Derived)* | `https://auth.example.home.arpa/jwks.json` | URL for Authelia public keys (JWKS). Derived from `AUTHELIA_ISSUER`. |
 | `POSTGRES_USER` | `meowgram` | `meowgram_prod` | PostgreSQL user account. |
 | `POSTGRES_PASSWORD` | `meowgram_secret_dev...` | *(Strong secret)* | PostgreSQL password. |
@@ -436,7 +437,7 @@ Mobile software keyboards require dynamic layout insets to avoid obstructing the
 All endpoints are **compile-time only**, set via `--dart-define-from-file=<file>` or `--dart-define=KEY=VAL`. **⚠ Correction**: there is no `AppConfig.initialize()` and no runtime `.env` loading; a `.env` file placed next to the app has no effect.
 
 - `OIDC_SCOPES` appears in the example files but is **not read**; scopes are hardcoded in `AppConfig.oidcScopes`.
-- Never put secrets in `--dart-define`: they are compiled into every binary and into the web JavaScript. This applies to the planned `IMMICH_API_KEY`, which must live on the server.
+- Never put secrets in `--dart-define`: they are compiled into every binary and into the web JavaScript. The Immich key lives on the server only.
 
 | Variable / Flag | Dev Default | Description |
 |---|---|---|
@@ -460,9 +461,6 @@ All endpoints are **compile-time only**, set via `--dart-define-from-file=<file>
 | `AUTHELIA_USERINFO_ENDPOINT` | *(Derived)* | OIDC userinfo endpoint. |
 | `AUTHELIA_REVOCATION_ENDPOINT` | *(Derived)* | OIDC token revocation endpoint. |
 | `AUTH_REDIRECT_URI` | *(Dynamic)* | OAuth redirect URI (default: RFC 8252 loopback on desktop, origin on web). |
-| `IMMICH_DOMAIN` | *(real domain hardcoded in `app_config.dart`; should be empty)* | Immich media service domain (R3, deferred). |
-| `IMMICH_API_URL` | *(Derived)* | Immich REST API base URL (R3, deferred). |
-| `IMMICH_API_KEY` | *(empty)* | **Do not use.** A client-side dart-define ships the key to every user; proxy Immich through the Go server instead. |
 
 ---
 
@@ -1780,6 +1778,8 @@ checks and pilot are authorized. The schema-version rollback restrictions in
 
 ## 15. R2.1 parked for the house move (2026-10-28 IST)
 
+> Closed: #58 to #61 were merged on 28 October, and work went on as v3 (section 16).
+
 Owner's instruction: freeze before the 1 November move; afterwards purrBrews work is
 weekly only. Recorded by Claude from the remote branches and open PRs; no code
 changed and nothing merged.
@@ -1803,3 +1803,33 @@ move. The v2.0.0 GitHub Release is still a draft.
 
 **Where we stopped / next step:** owner reviews #58, then #59 (stacked on it), in
 the first weekly slot after the move; #60 and #61 are independent.
+
+## 16. v3: groups, media, alerts and new look (2026-12-24)
+
+**What:** the rest of R2.1 (scoped sockets, member push, client groups), photos and
+videos through Immich, iPhone alerts through ntfy.sh, and a redesigned client. One
+branch, one pull request, version 3.0.0+5. Overview:
+[docs/releases/release-3](docs/releases/release-3/README.md).
+
+**Schema:** 6 to 10, additive, applied at start. 2.0.0 refuses to start on it.
+`deploy/scripts/return_to_2.0.0.sql` brings the version back while no group has a
+message; afterwards only the backup helps.
+
+**Evidence:** client analysis clean and 165 tests; all server suites with the race
+detector in UTC and Asia/Kolkata; verify-r21-contracts, verify-ntfy,
+verify-legacy-decoder, verify-rollback, verify-bot-auth and verify-api-acceptance;
+and three people in Chromium through groups, photos, videos and an upgrade from the
+real 2.0.0 web app. [Matrix](docs/releases/release-2.1/verification-matrix.md).
+
+**PostgreSQL 18.7** (what the fleet runs; the tests here use 16): the server suites and
+`return_to_2.0.0.sql` pass on it too.
+
+**Fixed on the way:** the web server allowed browsers to keep an old app after an
+update; the web app ignored the iPhone's notch and home indicator; the design page
+`roadmap.html` contained the real domain (it remains in the history).
+
+**Not checked:** real Immich, a real iPhone, delivery by ntfy.sh and Apple, the
+fleet. All are in the [rollout](docs/releases/release-3/rollout.md).
+
+**Where we stopped / next step:** the owner reviews and merges, tags `v3.0.0`, adds
+the settings and secrets to the fleet repository, and follows the rollout.

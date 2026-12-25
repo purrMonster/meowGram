@@ -200,6 +200,8 @@ void main() {
 
       expect(find.text('Login with purrBrews'), findsOneWidget);
       expect(find.text('Change server'), findsOneWidget);
+      await tester.tap(find.text('Server details'));
+      await tester.pumpAndSettle();
       expect(find.text('https://authelia.example.home.arpa'), findsOneWidget);
     });
   });

@@ -22,6 +22,7 @@ type WSTicketStore struct {
 
 type wsTicket struct {
 	user      *model.User
+	channel   string // empty for the lounge
 	expiresAt time.Time
 }
 
@@ -29,7 +30,9 @@ func NewWSTicketStore() *WSTicketStore {
 	return &WSTicketStore{tickets: make(map[[32]byte]wsTicket)}
 }
 
-func (s *WSTicketStore) Issue(user *model.User) (string, error) {
+// Issue binds the ticket to one conversation (nil: the lounge). The binding is
+// fixed here; nothing in the WebSocket URL can change it.
+func (s *WSTicketStore) Issue(user *model.User, channel *string) (string, error) {
 	if user == nil {
 		return "", errors.New("cannot issue a WebSocket ticket without a user")
 	}
@@ -52,14 +55,19 @@ func (s *WSTicketStore) Issue(user *model.User) (string, error) {
 		return "", errors.New("WebSocket ticket capacity reached")
 	}
 	userCopy := *user
-	s.tickets[digest] = wsTicket{user: &userCopy, expiresAt: now.Add(wsTicketLifetime)}
+	ticket := wsTicket{user: &userCopy, expiresAt: now.Add(wsTicketLifetime)}
+	if channel != nil {
+		ticket.channel = *channel
+	}
+	s.tickets[digest] = ticket
 	return token, nil
 }
 
 // Consume atomically invalidates a ticket whether it is valid or expired.
-func (s *WSTicketStore) Consume(token string) (*model.User, bool) {
+// It returns the user and the bound conversation (nil: the lounge).
+func (s *WSTicketStore) Consume(token string) (*model.User, *string, bool) {
 	if token == "" {
-		return nil, false
+		return nil, nil, false
 	}
 	digest := sha256.Sum256([]byte(token))
 	s.mu.Lock()
@@ -67,8 +75,26 @@ func (s *WSTicketStore) Consume(token string) (*model.User, bool) {
 	ticket, ok := s.tickets[digest]
 	delete(s.tickets, digest)
 	if !ok || !ticket.expiresAt.After(time.Now()) {
-		return nil, false
+		return nil, nil, false
 	}
 	userCopy := *ticket.user
-	return &userCopy, true
+	if ticket.channel == "" {
+		return &userCopy, nil, true
+	}
+	channel := ticket.channel
+	return &userCopy, &channel, true
+}
+
+// Invalidate drops a user's outstanding tickets for one group.
+func (s *WSTicketStore) Invalidate(channel, sub string) {
+	if channel == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key, ticket := range s.tickets {
+		if ticket.channel == channel && ticket.user.AutheliaSub == sub {
+			delete(s.tickets, key)
+		}
+	}
 }

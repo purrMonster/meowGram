@@ -10,7 +10,19 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 export 'package:meowgram_client/src/models/chat_message.dart';
 
-enum SocketStatus { disconnected, connecting, connected, error }
+enum SocketStatus {
+  disconnected,
+  connecting,
+  connected,
+  error,
+
+  /// The server refused or ended access to this conversation. No reconnect.
+  forbidden,
+}
+
+class _ForbiddenException implements Exception {
+  const _ForbiddenException();
+}
 
 /// Service managing the realtime WebSocket channel with Bearer token authentication.
 ///
@@ -21,10 +33,16 @@ enum SocketStatus { disconnected, connecting, connected, error }
 /// - Reconnects automatically with exponential backoff (1 s → 30 s) after an
 ///   unexpected drop, fetching a fresh token from [tokenProvider] on every
 ///   attempt. [disconnect] stops reconnecting.
+/// - Belongs to one conversation ([channelId], null for the lounge) for life:
+///   the ticket is bound to it, and switching uses a new service.
 class ChatWebSocketService extends ChangeNotifier {
-  final String? ticketUrl;
+  /// Close code the server uses when this person was removed from the group.
+  static const int closeRevoked = 4403;
 
-  ChatWebSocketService({this.ticketUrl});
+  final String? ticketUrl;
+  final String? channelId;
+
+  ChatWebSocketService({this.ticketUrl, this.channelId});
 
   WebSocketChannel? _channel;
   StreamSubscription<dynamic>? _subscription;
@@ -62,6 +80,7 @@ class ChatWebSocketService extends ChangeNotifier {
   /// Connects to the backend WebSocket endpoint and keeps reconnecting until
   /// [disconnect] is called.
   void connect({String? customWsUrl, String? accessToken}) {
+    if (_statusStreamController.isClosed) return;
     _autoReconnect = true;
     _customWsUrl = customWsUrl;
     if (accessToken != null && accessToken.isNotEmpty) {
@@ -77,6 +96,7 @@ class ChatWebSocketService extends ChangeNotifier {
 
   /// Forces a fresh connection (e.g. after a token refresh or app resume).
   void reconnectNow({String? customWsUrl, String? accessToken}) {
+    if (_statusStreamController.isClosed) return;
     _autoReconnect = true;
     if (customWsUrl != null) _customWsUrl = customWsUrl;
     if (accessToken != null && accessToken.isNotEmpty) {
@@ -167,6 +187,10 @@ class ChatWebSocketService extends ChangeNotifier {
         },
         onDone: () {
           if (generation != _generation) return;
+          if (channel.closeCode == closeRevoked) {
+            _forbid();
+            return;
+          }
           _setStatus(SocketStatus.disconnected);
           _scheduleReconnect();
         },
@@ -178,12 +202,19 @@ class ChatWebSocketService extends ChangeNotifier {
         },
         cancelOnError: false,
       );
+    } on _ForbiddenException {
+      if (generation == _generation) _forbid();
     } catch (e) {
       if (generation != _generation) return;
       _lastError = e.toString();
       _setStatus(SocketStatus.error);
       _scheduleReconnect();
     }
+  }
+
+  void _forbid() {
+    disconnect();
+    _setStatus(SocketStatus.forbidden);
   }
 
   Future<String> _createTicket(String accessToken) async {
@@ -195,9 +226,15 @@ class ChatWebSocketService extends ChangeNotifier {
             headers: {
               'Accept': 'application/json',
               'Authorization': 'Bearer $accessToken',
+              if (channelId != null) 'Content-Type': 'application/json',
             },
+            // The lounge sends no body, as servers before 2.1 expect.
+            body: channelId == null
+                ? null
+                : jsonEncode({'channel_id': channelId}),
           )
           .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 403) throw const _ForbiddenException();
       if (response.statusCode != 200) {
         throw StateError(
           'WebSocket ticket request failed (${response.statusCode}).',
@@ -269,7 +306,12 @@ class ChatWebSocketService extends ChangeNotifier {
         _channel == null) {
       return;
     }
-    _channel!.sink.add(jsonEncode({'text_content': trimmed}));
+    _channel!.sink.add(
+      jsonEncode({
+        'text_content': trimmed,
+        if (channelId != null) 'channel_id': channelId,
+      }),
+    );
   }
 
   void _closeChannel() {

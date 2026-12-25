@@ -2,6 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>To take photos and videos that you share in a chat.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>To record sound with videos that you share in a chat.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>To choose photos and videos that you share in a chat.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

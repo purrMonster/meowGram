@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
+import 'package:meowgram_client/src/config/app_config.dart';
 import 'package:meowgram_client/src/push/device_registration_client.dart';
 
 @pragma('vm:entry-point')
@@ -24,6 +25,7 @@ class FCMService {
 
   static bool get isSupportedPlatform =>
       !kIsWeb &&
+      !AppConfig.usesNtfyApp &&
       (defaultTargetPlatform == TargetPlatform.android ||
           defaultTargetPlatform == TargetPlatform.iOS ||
           defaultTargetPlatform == TargetPlatform.macOS);

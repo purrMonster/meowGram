@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,16 +13,13 @@ import (
 
 type fakePublisher struct {
 	mu    sync.Mutex
-	calls []map[string]string
-	title string
-	body  string
+	calls []PushActivity
 }
 
-func (f *fakePublisher) PublishActivity(_ context.Context, title, body string, data map[string]string) error {
+func (f *fakePublisher) PublishActivity(_ context.Context, activity PushActivity) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, data)
-	f.title, f.body = title, body
+	f.calls = append(f.calls, activity)
 	return nil
 }
 
@@ -100,7 +96,8 @@ func TestHub_OperationsAfterShutdownDoNotBlock(t *testing.T) {
 	}
 }
 
-// Pushes must not carry message content or sender identity, and bursts coalesce.
+// Activity carries only what choosing recipients needs, and bursts coalesce. The
+// provider packages prove that the visible alert contains none of it.
 func TestHub_PushIsContentFreeAndCoalesced(t *testing.T) {
 	pub := &fakePublisher{}
 	hub := NewHub(quietLogger(), pub)
@@ -126,13 +123,7 @@ func TestHub_PushIsContentFreeAndCoalesced(t *testing.T) {
 	}
 	pub.mu.Lock()
 	defer pub.mu.Unlock()
-	all := pub.title + pub.body
-	for _, v := range pub.calls[0] {
-		all += v
-	}
-	for _, leak := range []string{"secret plan", "secret-sub", "whiskers"} {
-		if strings.Contains(all, leak) {
-			t.Errorf("push payload leaks %q", leak)
-		}
+	if got := pub.calls[0]; got.ChannelID != nil || got.ExcludeHuman != "secret-sub" {
+		t.Fatalf("unexpected activity: %+v", got)
 	}
 }

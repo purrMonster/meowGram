@@ -85,7 +85,7 @@ void main() {
       // Verify brand title and single login button
       expect(find.text('meowGram'), findsOneWidget);
       expect(find.text('Login with purrBrews'), findsOneWidget);
-      expect(find.text('Authelia OIDC & Target Contract'), findsOneWidget);
+      expect(find.text('Server details'), findsOneWidget);
     });
   });
 }

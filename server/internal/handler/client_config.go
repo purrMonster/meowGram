@@ -22,11 +22,33 @@ type ClientConfigResponse struct {
 	SyncPath        string `json:"sync_path"`
 	PushDevicesPath string `json:"push_devices_path"`
 	HealthPath      string `json:"health_path"`
+	// Absent before 2.1; clients then assume the default paths.
+	ConversationsPath string `json:"conversations_path"`
+	PrincipalsPath    string `json:"principals_path"`
+	// Absent when photos and videos are off, and before 3.0.
+	Media *ClientMediaConfig `json:"media,omitempty"`
+	// Absent when alerts through ntfy are off, and before 3.0.
+	AlertsPath string `json:"alerts_path,omitempty"`
+}
+
+// ClientMediaConfig lets the app refuse a file before sending it.
+type ClientMediaConfig struct {
+	Path          string `json:"path"`
+	ImageMaxBytes int64  `json:"image_max_bytes"`
+	VideoMaxBytes int64  `json:"video_max_bytes"`
 }
 
 // ClientConfigHandler serves the server's sign-in and endpoint settings, so the
 // published app and web image carry no domain of their own.
 func ClientConfigHandler(cfg *config.Config) http.HandlerFunc {
+	var media *ClientMediaConfig
+	if cfg.Media.Enabled {
+		media = &ClientMediaConfig{Path: MediaPath, ImageMaxBytes: cfg.Media.ImageMaxBytes, VideoMaxBytes: cfg.Media.VideoMaxBytes}
+	}
+	var alerts string
+	if cfg.Ntfy.Enabled {
+		alerts = AlertsPath
+	}
 	body, _ := json.Marshal(ClientConfigResponse{
 		Issuer:          cfg.AutheliaIssuer,
 		ClientID:        cfg.AutheliaClientID,
@@ -35,6 +57,11 @@ func ClientConfigHandler(cfg *config.Config) http.HandlerFunc {
 		SyncPath:        cfg.SyncEndpoint,
 		PushDevicesPath: cfg.PushDeviceEndpoint,
 		HealthPath:      cfg.HealthEndpoint,
+
+		ConversationsPath: cfg.ConversationsEndpoint,
+		PrincipalsPath:    cfg.PrincipalsEndpoint,
+		Media:             media,
+		AlertsPath:        alerts,
 	})
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

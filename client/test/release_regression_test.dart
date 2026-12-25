@@ -2,7 +2,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -17,54 +16,10 @@ import 'package:meowgram_client/src/config/server_profile.dart';
 import 'package:meowgram_client/src/services/background_message_service.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/services/sync_service.dart';
+import 'package:meowgram_client/src/storage/account_store.dart';
 import 'package:meowgram_client/src/storage/local_message_repository.dart';
+import 'support/fakes.dart';
 import 'support/oidc_fixture.dart';
-
-class MemSecureStorage extends FlutterSecureStorage {
-  final Map<String, String> store = {};
-
-  @override
-  Future<void> write({
-    required String key,
-    required String? value,
-    AppleOptions? iOptions,
-    AndroidOptions? aOptions,
-    LinuxOptions? lOptions,
-    WebOptions? webOptions,
-    AppleOptions? mOptions,
-    WindowsOptions? wOptions,
-  }) async {
-    if (value == null) {
-      store.remove(key);
-    } else {
-      store[key] = value;
-    }
-  }
-
-  @override
-  Future<String?> read({
-    required String key,
-    AppleOptions? iOptions,
-    AndroidOptions? aOptions,
-    LinuxOptions? lOptions,
-    WebOptions? webOptions,
-    AppleOptions? mOptions,
-    WindowsOptions? wOptions,
-  }) async => store[key];
-
-  @override
-  Future<void> delete({
-    required String key,
-    AppleOptions? iOptions,
-    AndroidOptions? aOptions,
-    LinuxOptions? lOptions,
-    WebOptions? webOptions,
-    AppleOptions? mOptions,
-    WindowsOptions? wOptions,
-  }) async {
-    store.remove(key);
-  }
-}
 
 class FakeRedirectHelper implements OidcPlatformHelper {
   FakeRedirectHelper({this.fullPage = false, this.redirect});
@@ -93,12 +48,6 @@ class FakeRedirectHelper implements OidcPlatformHelper {
 
   @override
   void cancel() {}
-}
-
-String jwt(Map<String, dynamic> claims) {
-  String seg(Map<String, dynamic> m) =>
-      base64Url.encode(utf8.encode(jsonEncode(m))).replaceAll('=', '');
-  return '${seg({'alg': 'RS256'})}.${seg(claims)}.sig';
 }
 
 TokenData expiredTokens() => TokenData(
@@ -332,7 +281,7 @@ void main() {
 
   group('Local cache hygiene', () {
     test('system, error and id-less frames are never cached', () async {
-      final repo = MemoryLocalMessageRepository();
+      final repo = AccountStore.memory().messages(null);
       final t = DateTime.utc(2026, 10, 7);
       await repo.saveMessages([
         chat('a', t),
@@ -348,16 +297,17 @@ void main() {
   group('Catch-up sync', () {
     test('pages through gaps larger than one server page', () async {
       final socket = FakeSocket();
-      final repo = MemoryLocalMessageRepository();
+      final repo = AccountStore.memory().messages(null);
       final start = DateTime.utc(2026, 10, 7, 8);
-      await repo.saveMessage(chat('seed', start));
+      final seed = chat('seed', start);
+      await repo.savePage([seed], SyncCursor.of(seed));
 
       final afters = <String>[];
       final client = MockClient((req) async {
         afters.add(req.url.queryParameters['after']!);
         final after = DateTime.parse(req.url.queryParameters['after']!);
         final remaining = 1200 - afters.length * 0; // total messages available
-        final offset = after.difference(start).inSeconds;
+        final offset = after.difference(start).inSeconds.clamp(0, 1200);
         final count = (remaining - offset)
             .clamp(0, SyncService.pageSize)
             .toInt();
@@ -378,40 +328,35 @@ void main() {
       );
       final got = await sync.sync();
 
-      expect(got.length, 1200);
+      expect(got!.length, 1200);
       expect(afters.length, 3, reason: '500 + 500 + 200');
       sync.dispose();
     });
 
-    test(
-      'cursor is captured before the history burst refills the cache',
-      () async {
-        final socket = FakeSocket();
-        final repo = MemoryLocalMessageRepository();
-        final old = DateTime.utc(2026, 10, 7, 8);
-        await repo.saveMessage(chat('old', old));
+    test('the history burst does not move the catch-up cursor', () async {
+      final socket = FakeSocket();
+      final repo = AccountStore.memory().messages(null);
+      final old = chat('old', DateTime.utc(2026, 10, 7, 8));
+      await repo.savePage([old], SyncCursor.of(old));
 
-        String? requestedAfter;
-        final client = MockClient((req) async {
+      String? requestedAfter;
+      final sync = SyncService(
+        socketService: socket,
+        localRepo: repo,
+        httpClient: MockClient((req) async {
           requestedAfter = req.url.queryParameters['after'];
           return http.Response('[]', 200);
-        });
-        final sync = SyncService(
-          socketService: socket,
-          localRepo: repo,
-          httpClient: client,
-        );
+        }),
+      );
 
-        await sync.captureCursor(); // before connecting
-        // History burst lands in the cache before the sync request goes out.
-        await repo.saveMessage(chat('fresh', DateTime.utc(2026, 10, 7, 12)));
-        socket.emitStatus(SocketStatus.connected);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+      // The burst lands in the cache before the catch-up request goes out.
+      await repo.saveMessages([chat('fresh', DateTime.utc(2026, 10, 7, 12))]);
+      socket.emitStatus(SocketStatus.connected);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
 
-        expect(requestedAfter, old.toIso8601String());
-        sync.dispose();
-      },
-    );
+      expect(requestedAfter, '2026-10-07T07:59:55.000Z');
+      sync.dispose();
+    });
   });
 
   group('ChatBloc', () {
@@ -420,7 +365,7 @@ void main() {
       final notified = <String>[];
       final bloc = ChatBloc(
         socketService: socket,
-        localRepo: MemoryLocalMessageRepository(),
+        localRepo: AccountStore.memory().messages(null),
         currentSubProvider: () => 'me',
         notifier: (m) async => notified.add(m.id!),
       );
@@ -447,7 +392,7 @@ void main() {
         final socket = FakeSocket();
         final bloc = ChatBloc(
           socketService: socket,
-          localRepo: MemoryLocalMessageRepository(),
+          localRepo: AccountStore.memory().messages(null),
           notifier: (_) async {},
         );
         bloc
@@ -470,7 +415,7 @@ void main() {
       final socket = FakeSocket();
       final bloc = ChatBloc(
         socketService: socket,
-        localRepo: MemoryLocalMessageRepository(),
+        localRepo: AccountStore.memory().messages(null),
         notifier: (_) async {},
       );
       bloc.add(const ChatInitializeRequested(accessToken: 't'));
@@ -516,6 +461,9 @@ void main() {
         var requests = 0;
         Uri? lastUrl;
         final client = MockClient((req) async {
+          if (req.url.path == '/api/conversations') {
+            return http.Response('', 404); // a server before 2.1
+          }
           requests++;
           lastUrl = req.url;
           return http.Response(
@@ -552,9 +500,11 @@ void main() {
         expect(notifiedCount, 2,
             reason: 'own human message excluded, colliding bot retained');
         expect(jsonDecode(cursorStore.store['meowgram_bg_sync_cursor']!), {
+          'scope': hasLength(32),
           'created_at': '2026-10-07T10:00:00.000Z',
           'id': '2',
         });
+        expect(lastUrl?.queryParameters, isNot(contains('scope')));
         expect(lastUrl?.origin, 'https://meow.example.home.arpa');
       },
     );

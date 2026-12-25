@@ -2,20 +2,34 @@ import 'package:flutter/material.dart';
 
 /// Bottom message composition bar with software keyboard awareness.
 ///
-/// Features:
-/// - Handles mobile software keyboard cleanly with [SafeArea] and [MediaQuery.viewInsetsOf].
-/// - Responsive layout adapting smoothly to Web, Desktop, and Mobile form factors.
-/// - Text field with instant clear and send dispatch.
+/// Sending clears the box and keeps the cursor in it.
 class ChatInputBar extends StatefulWidget {
   final ValueChanged<String> onSendMessage;
   final bool isConnected;
   final VoidCallback? onSendPressed;
+
+  /// Holds the text, for callers that keep drafts. The caller disposes it.
+  final TextEditingController? controller;
+
+  /// Puts the cursor in the box when the chat opens. For screens with a real
+  /// keyboard only: on a phone it would cover the chat with the software one.
+  final bool autofocus;
+
+  /// Opens the choice of photos and videos; null hides the button.
+  final VoidCallback? onAttach;
+
+  /// Who the message goes to, for the hint.
+  final String place;
 
   const ChatInputBar({
     super.key,
     required this.onSendMessage,
     this.isConnected = true,
     this.onSendPressed,
+    this.controller,
+    this.place = 'the lounge',
+    this.autofocus = false,
+    this.onAttach,
   });
 
   @override
@@ -23,13 +37,15 @@ class ChatInputBar extends StatefulWidget {
 }
 
 class _ChatInputBarState extends State<ChatInputBar> {
-  final TextEditingController _controller = TextEditingController();
+  late final TextEditingController _controller =
+      widget.controller ?? TextEditingController();
   final FocusNode _focusNode = FocusNode();
   bool _canSend = false;
 
   @override
   void initState() {
     super.initState();
+    _canSend = _controller.text.trim().isNotEmpty;
     _controller.addListener(_onTextChanged);
   }
 
@@ -50,14 +66,14 @@ class _ChatInputBarState extends State<ChatInputBar> {
     _controller.clear();
     widget.onSendPressed?.call();
 
-    // Maintain focus for continuous desktop/web typing
+    // Ready for the next message.
     _focusNode.requestFocus();
   }
 
   @override
   void dispose() {
     _controller.removeListener(_onTextChanged);
-    _controller.dispose();
+    if (widget.controller == null) _controller.dispose();
     _focusNode.dispose();
     super.dispose();
   }
@@ -65,103 +81,62 @@ class _ChatInputBarState extends State<ChatInputBar> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isKeyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-
-    return Container(
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        border: Border(
-          top: BorderSide(
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.4),
-          ),
-        ),
-      ),
+    final colors = theme.colorScheme;
+    // SafeArea already leaves out the home indicator while the keyboard is up.
+    return ColoredBox(
+      color: colors.surface,
       child: SafeArea(
         top: false,
-        bottom: !isKeyboardOpen,
         child: Padding(
-          padding: EdgeInsets.only(
-            left: 12.0,
-            right: 12.0,
-            top: 8.0,
-            bottom: isKeyboardOpen ? 4.0 : 8.0,
-          ),
+          padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (widget.onAttach != null)
+                IconButton(
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  tooltip: 'Share photos or videos',
+                  color: colors.primary,
+                  onPressed: widget.onAttach,
+                ),
+              const SizedBox(width: 4),
               Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-                    borderRadius: BorderRadius.circular(24.0),
-                    border: Border.all(
-                      color: _focusNode.hasFocus
-                          ? theme.colorScheme.primary.withValues(alpha: 0.5)
-                          : Colors.transparent,
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  autofocus: widget.autofocus,
+                  minLines: 1,
+                  maxLines: 5,
+                  textCapitalization: TextCapitalization.sentences,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _submit(),
+                  style: theme.textTheme.bodyLarge,
+                  decoration: InputDecoration(
+                    hintText: widget.isConnected
+                        ? 'Message ${widget.place}'
+                        : 'Not connected. Drafts are kept.',
+                    hintMaxLines: 1,
+                    filled: true,
+                    fillColor: colors.surfaceContainer,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 13,
                     ),
-                  ),
-                  child: Row(
-                    children: [
-                      const SizedBox(width: 14),
-                      Icon(
-                        Icons.pets_rounded,
-                        size: 18,
-                        color: theme.colorScheme.primary.withValues(alpha: 0.7),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _controller,
-                          focusNode: _focusNode,
-                          enabled: widget.isConnected,
-                          minLines: 1,
-                          maxLines: 4,
-                          textInputAction: TextInputAction.send,
-                          onSubmitted: (_) => _submit(),
-                          decoration: InputDecoration(
-                            hintText: widget.isConnected
-                                ? 'Send a meow to the lounge...'
-                                : 'Connecting to WebSocket...',
-                            hintStyle: TextStyle(
-                              fontSize: 14,
-                              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
-                            ),
-                            border: InputBorder.none,
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              vertical: 12.0,
-                              horizontal: 0.0,
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (_canSend)
-                        IconButton(
-                          icon: const Icon(Icons.close_rounded, size: 18),
-                          tooltip: 'Clear input',
-                          color: theme.colorScheme.onSurfaceVariant,
-                          onPressed: () => _controller.clear(),
-                        ),
-                    ],
+                    border: _outline(Colors.transparent),
+                    enabledBorder: _outline(Colors.transparent),
+                    focusedBorder: _outline(colors.primary),
                   ),
                 ),
               ),
               const SizedBox(width: 8),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 2.0),
-                child: IconButton.filled(
-                  icon: const Icon(Icons.send_rounded, size: 20),
-                  tooltip: widget.isConnected ? 'Send message' : 'Reconnecting...',
-                  onPressed: (_canSend && widget.isConnected) ? _submit : null,
-                  style: IconButton.styleFrom(
-                    backgroundColor: theme.colorScheme.primary,
-                    foregroundColor: theme.colorScheme.onPrimary,
-                    disabledBackgroundColor:
-                        theme.colorScheme.surfaceContainerHighest,
-                    disabledForegroundColor:
-                        theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
-                    padding: const EdgeInsets.all(12),
-                  ),
+              IconButton.filled(
+                icon: const Icon(Icons.send_rounded, size: 22),
+                tooltip: widget.isConnected ? 'Send message' : 'Reconnecting…',
+                onPressed: _canSend && widget.isConnected ? _submit : null,
+                style: IconButton.styleFrom(
+                  disabledBackgroundColor: colors.surfaceContainer,
+                  disabledForegroundColor: colors.outline,
                 ),
               ),
             ],
@@ -170,4 +145,9 @@ class _ChatInputBarState extends State<ChatInputBar> {
       ),
     );
   }
+
+  static OutlineInputBorder _outline(Color color) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(24),
+        borderSide: BorderSide(color: color, width: 1.5),
+      );
 }
