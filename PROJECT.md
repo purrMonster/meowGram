@@ -1,10 +1,10 @@
 ---
 project: meowGram
 status: active
-status_reason: 3.0.0 is tagged and its images are published (2026-12-25); the fleet still pins 2.0.0, and fleet PR 146 pins 3.0.0
+3.0.1 (3.0.0 plus the pgx and go-jose security updates) is prepared for tagging; the fleet's main pins 3.0.0 and a fleet PR moves it to 3.0.1
 resume_trigger: n/a
-last_activity: 2026-12-25
-last_reviewed: 2026-12-25
+last_activity: 2026-12-26
+last_reviewed: 2026-12-26
 repo: https://github.com/purrMonster/meowGram
 related: ["[[purrbrews]]", "[[pourover]]"]
 tags: [project]
@@ -24,17 +24,17 @@ See the [overview](README.md) and [current design](runbook.md).
 | Area | State | Evidence |
 |---|---|---|
 | Code | v3 built: lounge and private groups, photos and videos through Immich, iPhone alerts through ntfy.sh, new look | [release 3](docs/releases/release-3/README.md), [runbook §16](runbook.md) |
-| Release | v3.0.0 tagged on 2026-12-25 at `1f30125`; server and web images on GHCR. No GitHub Release page yet: the Apple job in run 51752257803 was cancelled because no Mac runner was free | [v3.0.0](https://github.com/purrMonster/meowGram/tree/v3.0.0), [run](https://github.com/purrMonster/meowGram/actions/runs/51752257803) |
-| Deployment | The fleet pins 2.0.0; purrbrews-containers PR 146 pins 3.0.0 (open, checks pass). The live web app reported 2.0.0 on 2026-12-25 | [fleet PR 146](https://github.com/purrMonster/purrbrews-containers/pull/146) |
+| Release | v3.0.0 tagged on 2026-12-25 at `1f30125`; server and web images on GHCR. No GitHub Release page yet: the Apple job in run 51752257803 was cancelled because no Mac runner was free. 3.0.1 (version 3.0.1+6) is 3.0.0 plus PR 66's dependency updates: pgx 5.9.2, go-jose 4.1.6, gRPC 1.83.2, OpenTelemetry 1.47.0. No code, client or schema change (still schema 10) | [v3.0.0](https://github.com/purrMonster/meowGram/tree/v3.0.0), [run](https://github.com/purrMonster/meowGram/actions/runs/51752257803), [PR 66](https://github.com/purrMonster/meowGram/pull/66) |
+| Deployment | The fleet's main pins 3.0.0 since fleet PR 146 merged on 2026-12-25; a fleet PR moves the pin to 3.0.1 once its images exist. The live web app reported 2.0.0 on 2026-12-25 | [fleet PR 146](https://github.com/purrMonster/purrbrews-containers/pull/146) |
 | Tests / CI | All local suites pass for v3; CI runs on its pull request | [matrix](docs/releases/release-2.1/verification-matrix.md) |
 
 ## Open points
 
-- Owner: re-run only the failed jobs of run 51752257803 and publish the draft release; merge fleet PR 146 once percolator's backup is proven, then follow the [rollout](docs/releases/release-3/rollout.md).
+- Owner: tag `v3.0.1` once this card's release PR is merged, publish its draft release, then merge the fleet pin PR. Deploy 3.0.1 rather than 3.0.0 once percolator's backup is proven, following the [rollout](docs/releases/release-3/rollout.md).
+- Owner: the Dart jose Dependabot alert stays open by choice (the app already uses 0.3.5+2).
 - Real Immich and real iPhones have not been tried yet; both are rollout steps.
 - The fleet repository needs the new settings and two secrets.
 - Bot pilot and Firebase key restrictions: [owner checks](docs/releases/release-2.1/owner-checks.md) O6 to O10 and O15.
-- [Dependabot alerts](https://github.com/purrMonster/meowGram/security/dependabot) need a look by the owner; agents cannot read them.
 
 ## Branches
 
@@ -70,3 +70,4 @@ must never be merged (it reuses migration number 000006).
 - 2026-10-25 · updated by Codex
 - 2026-12-24 · updated by Claude for v3
 - 2026-12-25 · release, deployment and open points brought up to date by Claude after the 3.0.0 tag
+- 2026-12-26 · 3.0.1 security release prepared by Claude
