@@ -1,0 +1,29 @@
+# Version updates, weekly. Grouped so each ecosystem is one PR a week, not one
+# per package. Security updates come regardless (repo setting), these are the
+# routine bumps; the owner merges.
+version: 2
+updates:
+  # Actions are pinned by commit SHA; Dependabot moves the SHA and the
+  # version comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ["*"]}
+  - package-ecosystem: gomod
+    directory: /server
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 3
+    groups:
+      go: {patterns: ["*"]}
+  - package-ecosystem: pub
+    directory: /client
+    schedule: {interval: weekly}
+    open-pull-requests-limit: 3
+    groups:
+      dart: {patterns: ["*"]}
+  - package-ecosystem: docker
+    directories: [/server, /client]
+    schedule: {interval: weekly}
+    groups:
+      images: {patterns: ["*"]}
