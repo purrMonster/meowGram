@@ -68,7 +68,7 @@ RUN set -- --dart-define=APP_ENV="${APP_ENV}"; \
     done; \
     flutter pub get && flutter build web --release "$@"
 
-FROM nginx:1.29-alpine
+FROM nginx:1.31-alpine
 COPY nginx.web.conf /etc/nginx/nginx.conf
 COPY --from=build /app/build/web /usr/share/nginx/html
 EXPOSE 8080
