@@ -11,7 +11,8 @@ Use the shell function `dc` and the backup check from the
 
 1. Stop the server, take a dump, copy it off the node and prove that it restores.
 2. Note the running image digests.
-3. Set `MEOWGRAM_VERSION=3.0.0`, leave `MEDIA_ENABLED` and `NTFY_ENABLED` off, start.
+3. Set `MEOWGRAM_VERSION=3.0.1` (3.0.0 lacks the pgx and go-jose security updates;
+   the schema is the same), leave `MEDIA_ENABLED` and `NTFY_ENABLED` off, start.
 4. Send a lounge message from an open 2.0.0 tab and from a fresh v3 one. Both arrive.
 
 **Going back** is still possible: stop the server, run
