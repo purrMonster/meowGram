@@ -469,7 +469,7 @@ All endpoints are **compile-time only**, set via `--dart-define-from-file=<file>
 ### 9.1 Starting the Infrastructure (PostgreSQL + Go Backend)
 
 ```powershell
-cd c:\Users\jyotirmoyc\Desktop\Projects\meowGram
+cd C:\path\to\meowGram
 
 # 1. Initialize environment files if not present (then set a real POSTGRES_PASSWORD)
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
@@ -489,7 +489,7 @@ curl http://localhost:8080/healthz
 
 #### On Google Chrome (Web):
 ```powershell
-cd c:\Users\jyotirmoyc\Desktop\Projects\meowGram\client
+cd C:\path\to\meowGram\client
 
 flutter run -d chrome `
   --dart-define=APP_DOMAIN=localhost `
@@ -513,11 +513,11 @@ flutter run -d windows `
 
 ```powershell
 # Run Flutter client unit and widget test suite
-cd c:\Users\jyotirmoyc\Desktop\Projects\meowGram\client
+cd C:\path\to\meowGram\client
 flutter test
 
 # Run Go backend test suite (prefer -race: the hub is concurrency-heavy)
-cd c:\Users\jyotirmoyc\Desktop\Projects\meowGram\server
+cd C:\path\to\meowGram\server
 go test -race ./...
 ```
 
