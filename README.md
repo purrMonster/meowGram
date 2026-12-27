@@ -94,3 +94,7 @@ images on GHCR, and Android, Windows, macOS and iOS apps on the GitHub Release.
 The apps ask for your server's address on first launch and read its sign-in
 settings from `/api/client-config`; the web image uses its own origin. See
 [runbook §10.11](runbook.md#1011-published-packages--runtime-server-configuration).
+
+## How this was built
+
+AI coding agents wrote most of this code under the rules in [AGENTS.md](AGENTS.md), and I designed it, reviewed every change and did the merging.
