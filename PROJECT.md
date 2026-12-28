@@ -1,7 +1,7 @@
 ---
 project: meowGram
 status: active
-status_reason: 3.2.0 (bots can write to one person) is prepared for tagging; the fleet's main pins 3.1.0
+status_reason: 3.2.1 (why a bot was refused, in the log) is prepared for tagging; the fleet pins 3.2.0
 resume_trigger: n/a
 last_activity: 2026-12-28
 last_reviewed: 2026-12-28

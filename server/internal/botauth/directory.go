@@ -24,6 +24,37 @@ var (
 	ErrUnavailable = errors.New("authentication unavailable")
 )
 
+// Causes narrow a rejection down for the operator's log. They never reach the
+// HTTP client, which still sees only 401, 403 or 503, and they carry no
+// username, DN or provider message.
+const (
+	CauseUserNotVisible   = "user_not_visible" // no entry for the uid under the base DN, as the reader sees it
+	CausePasswordRejected = "password_rejected"
+	CauseIdentityChanged  = "identity_changed"
+	CauseReaderRejected   = "reader_rejected"
+)
+
+// causeError keeps the public sentinel (errors.Is still matches it) and adds
+// one fixed cause word. Its message is the sentinel's, so nothing more leaks.
+type causeError struct {
+	base  error
+	cause string
+}
+
+func (e causeError) Error() string { return e.base.Error() }
+func (e causeError) Unwrap() error { return e.base }
+
+func because(base error, cause string) error { return causeError{base: base, cause: cause} }
+
+// Cause returns the fixed cause word of a rejection, or "" when there is none.
+func Cause(err error) string {
+	var c causeError
+	if errors.As(err, &c) {
+		return c.cause
+	}
+	return ""
+}
+
 // Username is the directory's canonical login uid, never cn or caller spelling.
 type Identity struct{ Namespace, ExternalID, Username string }
 
@@ -153,6 +184,9 @@ func (d *Directory) Authenticate(ctx context.Context, username, password string)
 	}
 	defer reader.Close()
 	if err = reader.Bind(d.options.ReaderDN, d.password); err != nil {
+		if ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
+			return Identity{}, because(ErrUnavailable, CauseReaderRejected)
+		}
 		return Identity{}, ErrUnavailable
 	}
 	before, err := d.lookup(reader, username)
@@ -178,7 +212,7 @@ func (d *Directory) Authenticate(ctx context.Context, username, password string)
 	defer user.Close()
 	if err = user.Bind(before.DN, password); err != nil {
 		if ldap.IsErrorWithCode(err, ldap.LDAPResultInvalidCredentials) {
-			return Identity{}, ErrCredentials
+			return Identity{}, because(ErrCredentials, CausePasswordRejected)
 		}
 		return Identity{}, ErrUnavailable
 	}
@@ -195,7 +229,7 @@ func (d *Directory) Authenticate(ctx context.Context, username, password string)
 		return Identity{}, ErrUnavailable
 	}
 	if beforeID != afterID || !beforeDN.EqualFold(afterDN) {
-		return Identity{}, ErrCredentials
+		return Identity{}, because(ErrCredentials, CauseIdentityChanged)
 	}
 	allowed := false
 	for _, value := range after.GetAttributeValues("memberOf") {
@@ -218,7 +252,7 @@ func (d *Directory) Authenticate(ctx context.Context, username, password string)
 		return Identity{}, err
 	}
 	if name != beforeUsername {
-		return Identity{}, ErrCredentials
+		return Identity{}, because(ErrCredentials, CauseIdentityChanged)
 	}
 	return Identity{Namespace: d.options.Namespace, ExternalID: afterID, Username: name}, nil
 }
@@ -230,7 +264,9 @@ func (d *Directory) lookup(c connection, username string) (*ldap.Entry, error) {
 		return nil, ErrUnavailable
 	}
 	if len(result.Entries) == 0 {
-		return nil, ErrCredentials
+		// LLDAP answers a reader outside lldap_strict_readonly with its own entry
+		// only, so a missing bot and a reader that can't see it look the same here.
+		return nil, because(ErrCredentials, CauseUserNotVisible)
 	}
 	if len(result.Entries) != 1 || result.Entries[0] == nil {
 		return nil, ErrUnavailable

@@ -98,16 +98,17 @@ func TestDirectoryFailuresAndRevalidation(t *testing.T) {
 		name                     string
 		first, last              []*ldap.Entry
 		searchErr, bindErr, want error
+		cause                    string
 	}{
 		{name: "member", first: []*ldap.Entry{entry(testID, true)}, last: []*ldap.Entry{entry(testID, true)}},
-		{name: "unknown", want: ErrCredentials},
+		{name: "unknown", want: ErrCredentials, cause: CauseUserNotVisible},
 		{name: "ambiguous", first: []*ldap.Entry{entry(testID, true), entry(testID, true)}, want: ErrUnavailable},
-		{name: "password", first: []*ldap.Entry{entry(testID, true)}, bindErr: ldap.NewError(49, errors.New("sensitive provider detail")), want: ErrCredentials},
+		{name: "password", first: []*ldap.Entry{entry(testID, true)}, bindErr: ldap.NewError(49, errors.New("sensitive provider detail")), want: ErrCredentials, cause: CausePasswordRejected},
 		{name: "bind outage", first: []*ldap.Entry{entry(testID, true)}, bindErr: errors.New("sensitive detail"), want: ErrUnavailable},
 		{name: "lookup outage", searchErr: errors.New("sensitive detail"), want: ErrUnavailable},
 		{name: "revoked", first: []*ldap.Entry{entry(testID, true)}, last: []*ldap.Entry{entry(testID, false)}, want: ErrForbidden},
-		{name: "deleted", first: []*ldap.Entry{entry(testID, true)}, want: ErrCredentials},
-		{name: "recreated", first: []*ldap.Entry{entry(testID, true)}, last: []*ldap.Entry{entry("22222222-2222-4222-8222-222222222222", true)}, want: ErrCredentials},
+		{name: "deleted", first: []*ldap.Entry{entry(testID, true)}, want: ErrCredentials, cause: CauseUserNotVisible},
+		{name: "recreated", first: []*ldap.Entry{entry(testID, true)}, last: []*ldap.Entry{entry("22222222-2222-4222-8222-222222222222", true)}, want: ErrCredentials, cause: CauseIdentityChanged},
 		{name: "missing UUID", first: []*ldap.Entry{entry("", true)}, last: []*ldap.Entry{entry("", true)}, want: ErrUnavailable},
 	}
 	for _, tt := range cases {
@@ -134,6 +135,12 @@ func TestDirectoryFailuresAndRevalidation(t *testing.T) {
 			got, err := d.Authenticate(context.Background(), "bot", "generated-test-value")
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("outcome %v, expected %v", err, tt.want)
+			}
+			if Cause(err) != tt.cause {
+				t.Fatalf("cause %q, expected %q", Cause(err), tt.cause)
+			}
+			if err != nil && err.Error() != tt.want.Error() {
+				t.Fatal("cause changed the error's message")
 			}
 			if err == nil && (got.ExternalID != testID || got.Namespace != "test" || got.Username != "bot" || searches != 2) {
 				t.Fatal("invalid authenticated identity")

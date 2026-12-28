@@ -110,6 +110,17 @@ login, so they have their own, narrower way in:
    on); 429 and 503 carry `Retry-After`. Each send needs an `Idempotency-Key`: the same key and text
    gives back the first answer instead of a second message.
 
+**When a bot gets 401, 403 or 503**, meowGram's log line `bot authentication rejected` says why. From
+3.2.1 most rejections also have a `cause` (the bot itself still sees only the status):
+
+| `cause` | Status | What to look at in LLDAP |
+|---|---|---|
+| `user_not_visible` | 401 | The reader found no such uid under `BOT_LDAP_BASE_DN`. Either the bot doesn't exist, or the reader isn't in `lldap_strict_readonly`: LLDAP shows any other account only itself, and logs `Unprivileged search, limiting results` |
+| `password_rejected` | 401 | LLDAP refused the bot's password |
+| `identity_changed` | 401 | The account was changed or re-created during the request; try again |
+| `reader_rejected` | 503 | LLDAP refused the reader's password, the file in `BOT_LDAP_READER_PASSWORD_FILE` |
+| (none), `reason=group_required` | 403 | The bot isn't directly in `BOT_LDAP_ALLOWED_GROUP` (the name must match exactly) |
+
 It is off until `BOT_BASIC_AUTH_ENABLED=true`, and the `BOT_LDAP_*` settings are required then. The
 settings are in the [runbook, §13.4 and §13.9](runbook.md#134-bot-authentication-gate-ust-232), the
 wire contract in the [R2 API design](docs/releases/release-2/api-design.md) and the

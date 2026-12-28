@@ -1863,3 +1863,27 @@ LDAPS and upgrade checks run in CI on the pull request.
 
 **Where we stopped / next step:** the owner merges and tags `v3.2.0`; then the fleet
 pin moves to it.
+
+## 18. 3.2.1: why a bot was refused, in the log (2026-12-28)
+
+**What:** the log line `bot authentication rejected` gets a `cause` and a fixed `hint` where the
+directory can tell: `user_not_visible`, `password_rejected`, `identity_changed` (401) and
+`reader_rejected` (503). The answer to the bot doesn't change: same status, same body, no cause.
+No new setting, route, schema or client change. Table in the README, "How bots sign in".
+
+**Why:** on the fleet's first bot sign-in (2026-12-28) every request logged
+`reason=invalid_credentials`, which covers a wrong password, a missing account and a reader that
+can't see other accounts. LLDAP answers a reader outside `lldap_strict_readonly` with its own entry
+only (lldap `crates/access-control`, `get_user_restricted_lister_handler`), so a working bot looks
+like an unknown one. A reader with a wrong password used to read `directory_unavailable`, the same
+as LLDAP being down.
+
+**Decided:** only fixed words in the log, never the username, a DN or LLDAP's own message. Outages
+(dial, TLS, timeouts) keep no cause.
+
+**Evidence:** `go test ./...` in `server/`: all packages pass, with new tests that each cause is set,
+that the public sentinel still matches, and that the client never sees it.
+
+**Not checked:** `flutter test` (no client change, the version line only); the fleet.
+
+**Where we stopped / next step:** the owner merges and tags `v3.2.1`; the fleet pin follows.
