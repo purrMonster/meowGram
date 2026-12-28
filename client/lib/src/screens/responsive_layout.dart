@@ -5,9 +5,13 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
 import 'package:meowgram_client/src/media/media_service.dart';
+import 'package:meowgram_client/src/push/web_push_api.dart';
+import 'package:meowgram_client/src/push/web_push_controller.dart';
+import 'package:meowgram_client/src/push/web_push_platform.dart';
 import 'package:meowgram_client/src/screens/alerts_screen.dart';
 import 'package:meowgram_client/src/screens/chat_screen.dart';
 import 'package:meowgram_client/src/screens/new_chat_screen.dart';
+import 'package:meowgram_client/src/screens/web_push_screen.dart';
 import 'package:meowgram_client/src/services/alerts_api.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/services/conversations_controller.dart';
@@ -56,6 +60,9 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
   late final MediaService _media;
   StreamSubscription<ChatMessage>? _postedSub;
   StreamSubscription<ChatState>? _blocSub;
+  final WebPushPlatform _pushPlatform = WebPushPlatform();
+  WebPushController? _webPush;
+  StreamSubscription<String?>? _openedSub;
   Timer? _accessRetry;
   String? _lastToken;
 
@@ -79,7 +86,12 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
           thumbnails: _conversations.store.thumbnails,
         );
     _postedSub = _media.posted.listen(_onPosted);
+    _media.addListener(_onMediaSettings);
     unawaited(_media.refreshSettings());
+    // A tapped notification opens meowGram on its chat ('' is the lounge).
+    final launch = _pushPlatform.takeLaunchChat();
+    if (launch != null) _conversations.select(launch.isEmpty ? null : launch);
+    _openedSub = _pushPlatform.openedChats.listen(_conversations.select);
     _openChat();
     _conversations.addListener(_onConversationsChanged);
     unawaited(_conversations.start());
@@ -191,9 +203,32 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
     _closeChat();
     _conversations.foreground = false;
     unawaited(_postedSub?.cancel());
+    unawaited(_openedSub?.cancel());
+    _media.removeListener(_onMediaSettings);
+    _webPush?.dispose();
     if (widget.media == null) _media.dispose();
     if (widget.conversations == null) _conversations.dispose();
     super.dispose();
+  }
+
+  /// Offers notifications on this browser once the server says it sends them.
+  void _onMediaSettings() {
+    final settings = _media.webPush;
+    if (settings == null ||
+        _webPush != null ||
+        _pushPlatform.support == WebPushSupport.none) {
+      return;
+    }
+    final controller = WebPushController(
+      platform: _pushPlatform,
+      serverKey: settings.key,
+      api: WebPushApi(
+        path: settings.path,
+        tokenProvider: () => widget.authController.accessToken,
+      ),
+    );
+    setState(() => _webPush = controller);
+    unawaited(controller.start());
   }
 
   void _logout() {
@@ -211,7 +246,20 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
         ),
       );
 
-  Future<void> _openAlerts() => Navigator.of(context).push(
+  Future<void> _openAlerts() {
+    final webPush = _webPush;
+    if (webPush == null) return _openNtfy();
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => WebPushScreen(
+          controller: webPush,
+          onUseNtfy: _media.alertsPath == null ? null : _openNtfy,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openNtfy() => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => AlertsScreen(
             api: AlertsApi(
@@ -239,8 +287,9 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
         onNewChat: _conversations.groupsSupported
             ? () => closing(_newChat)
             : null,
-        onAlerts:
-            _media.alertsPath == null ? null : () => closing(_openAlerts),
+        onAlerts: _media.alertsPath == null && _webPush == null
+            ? null
+            : () => closing(_openAlerts),
         onLogoutPressed: () => closing(_logout),
       ),
     );

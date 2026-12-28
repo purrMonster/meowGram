@@ -22,6 +22,7 @@ import (
 	"meowgram/server/internal/ntfy"
 	"meowgram/server/internal/ratelimit"
 	"meowgram/server/internal/repository"
+	"meowgram/server/internal/webpush"
 )
 
 func main() {
@@ -100,6 +101,17 @@ func main() {
 		alerts = svc
 		providers["ntfy"] = svc
 		logger.Info("ntfy alerts enabled")
+	}
+	webPushDevices := repository.NewWebPushRepository(db)
+	if cfg.WebPush.Enabled {
+		svc, err := webpush.NewService(webpush.Config{KeyFile: cfg.WebPush.KeyFile, Subject: cfg.WebPush.Subject, Timeout: cfg.WebPush.Timeout}, deviceRepo, webPushDevices)
+		if err != nil {
+			logger.Error("Failed to initialize web push", "error", err)
+			os.Exit(1)
+		}
+		cfg.WebPush.PublicKey = svc.PublicKey()
+		providers["webpush"] = svc
+		logger.Info("Web push enabled")
 	}
 
 	// Initialize the Real-Time Broadcast Hub
@@ -185,6 +197,9 @@ func main() {
 
 	if alerts != nil {
 		handler.RegisterAlertRoutes(mux, alerts, logger, authMiddleware)
+	}
+	if cfg.WebPush.Enabled {
+		handler.RegisterWebPushRoutes(mux, webPushDevices, logger, authMiddleware)
 	}
 
 	// Photos and videos are optional and never stop chat from starting.

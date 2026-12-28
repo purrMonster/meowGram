@@ -71,7 +71,7 @@ meowGram is a cross-platform realtime cat-themed chat lounge organized as a mono
 | **Time Formatting** | `intl` (`DateFormat.jm()`) | Standardized localized time representation across Web and native mobile/desktop platforms. |
 | **Mobile Keyboard Adaptation** | `SafeArea` + `viewInsets` in `ChatInputBar` | Prevents software keyboard from overlapping chat input bar on Android/iOS without double-padding on Web/Desktop. |
 | **Message Ordering Guarantee** | Chronological Sorting & In-Memory Deduplication | Re-sorts by `createdAt` ascending and deduplicates by PostgreSQL UUID to guarantee deterministic ordering across network jitters. |
-| **Token Refresh Lifecycle** | Proactive Background Timer (`expiresAt - 60s`) | Silently exchanges `refresh_token` for a fresh `access_token` prior to expiration, preventing WebSocket disconnects during active chat. **⚠ Correction**: any refresh failure, including being offline, triggers `logout()`, and timer and app-resume refreshes can race (§12, H6). ✅ **Fixed in 1.0.1**: refresh is single-flight, and only an HTTP 400/401 rejection ends the session; network errors retry. |
+| **Token Refresh Lifecycle** | Proactive Background Timer (`expiresAt - 60s`) | Silently exchanges `refresh_token` for a fresh `access_token` prior to expiration, preventing WebSocket disconnects during active chat. **⚠ Correction**: any refresh failure, including being offline, triggers `logout()`, and timer and app-resume refreshes can race (§12, H6). ✅ **Fixed in 1.0.1**: refresh is single-flight, and only an HTTP 400/401 rejection ends the session; network errors retry. **2026-12-28**: Authelia gives meowGram a 1-year refresh token that it replaces on every refresh, and a replaced token used again ends the session (fleet `purrbrews-containers` PR 222). On the web, windows of one origin (the Home Screen app, browser tabs) share the stored tokens, so refreshes take turns under a Web Lock (`platform/refresh_lock_web.dart`) and a window that finds newer tokens stored takes them instead of refreshing. |
 | **Backend OIDC Verifier** | JWKS Remote KeySet + strict API audience | Cryptographically verifies signed JWT access tokens against Authelia's JWKS and requires `sub`, `exp`, and one configured API audience. The OIDC client ID is never an API audience. Authelia must issue JWT access tokens with the API audience. |
 | **Broadcast Engine** | Go In-Memory `Hub` with Goroutine Channels | Highly performant, zero external messaging broker (Redis/RabbitMQ) dependency needed for single-node core. Suited to household scale; no load testing has been done, so throughput claims are unverified. |
 | **Real-Time Presence** | Hub Presence Frames (`type: "presence"`) | Dynamically tracks connected clients and broadcasts online roster on join/disconnect, eliminating hardcoded mock member lists. |
@@ -423,6 +423,7 @@ Mobile software keyboards require dynamic layout insets to avoid obstructing the
 | `READ_TIMEOUT_SECONDS` / `WRITE_TIMEOUT_SECONDS` / `IDLE_TIMEOUT_SECONDS` | `15` / `15` / `60` | same | `http.Server` timeouts. |
 | `MEDIA_*`, `IMMICH_*` | off | deployment-specific | Photos and videos, see the [media contract](docs/releases/release-3/media-contract.md). The API key is read from `IMMICH_API_KEY_FILE` on the server, never from a client define. |
 | `NTFY_*`, `PUSH_COALESCE_INTERVAL` | off | deployment-specific | iPhone alerts, see the [alerts contract](docs/releases/release-3/alerts-contract.md). |
+| `WEB_PUSH_*` | off | deployment-specific | Notifications in browsers and Home Screen apps, see the [Web Push contract](docs/releases/release-3/web-push-contract.md). |
 | `AUTHELIA_JWKS_URL` | *(Derived)* | `https://auth.example.home.arpa/jwks.json` | URL for Authelia public keys (JWKS). Derived from `AUTHELIA_ISSUER`. |
 | `POSTGRES_USER` | `meowgram` | `meowgram_prod` | PostgreSQL user account. |
 | `POSTGRES_PASSWORD` | `meowgram_secret_dev...` | *(Strong secret)* | PostgreSQL password. |
@@ -751,7 +752,7 @@ To achieve real-time alerts, Apple mandates the use of Remote Push Notifications
 #### Consequences (added in 1.0.1)
 - **Topics have no access control**: any install of the app can subscribe to `room_lounge`, signed in or not. Therefore the payload must never carry message text or sender identity. 1.0.1 sends a content-free, collapsed "New messages in the lounge" notice.
 - The "no device-token fan-out" advantage is exactly what causes the exposure. The planned follow-up is per-device tokens registered through an authenticated endpoint, with data-only pings, so only signed-in devices are notified.
-- Web push (service worker + VAPID key) and Windows (no FCM plugin) are not supported; Windows relies on the live WebSocket while the app runs.
+- Windows (no FCM plugin) relies on the live WebSocket while the app runs. Web push without FCM, signed with the server's own VAPID key, came in 3.1 for browsers and Home Screen apps: see the [Web Push contract](docs/releases/release-3/web-push-contract.md).
 
 ### 10.10 Brand Assets & Launcher Icons
 

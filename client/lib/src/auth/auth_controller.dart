@@ -6,6 +6,7 @@ import 'package:meowgram_client/src/auth/oidc_service.dart';
 import 'package:meowgram_client/src/auth/pkce_helper.dart';
 import 'package:meowgram_client/src/auth/token_storage.dart';
 import 'package:meowgram_client/src/config/app_config.dart';
+import 'package:meowgram_client/src/platform/refresh_lock.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Opens the authorization URL. Injectable for tests.
@@ -256,10 +257,28 @@ class AuthController extends ChangeNotifier {
     );
   }
 
-  Future<void> _doRefresh() async {
+  /// Other windows of the web app (the Home Screen app, a browser tab) share the
+  /// stored tokens, so refreshes across windows take turns (refresh_lock.dart).
+  Future<void> _doRefresh() => withRefreshLock(_refreshUnderLock);
+
+  Future<void> _refreshUnderLock() async {
     final currentRefreshToken = _tokens?.refreshToken;
     if (currentRefreshToken == null || currentRefreshToken.isEmpty) {
       await logout();
+      return;
+    }
+
+    // Authelia replaces the refresh token each time and ends the session if a
+    // replaced one is used again. Another window may have refreshed while this
+    // one waited: take its tokens instead of spending ours a second time.
+    final stored = await _tokenStorage.readTokens();
+    final storedRefresh = stored?.refreshToken;
+    if (stored != null &&
+        storedRefresh != null &&
+        storedRefresh.isNotEmpty &&
+        storedRefresh != currentRefreshToken &&
+        !stored.isExpired) {
+      _setSession(stored);
       return;
     }
 
