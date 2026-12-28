@@ -82,6 +82,38 @@ See the runbook before deploying. The normal deployment stack is
 `deploy/docker-compose.yml`; the scratch stack is `deploy/verify.compose.yml`.
 Only the repository owner merges and authorizes changes to the live deployment.
 
+## How bots sign in
+
+People sign in through Authelia. Bots (programs such as pourOver and tabbyTally) can't do a browser
+login, so they have their own, narrower way in:
+
+1. **A bot is an LLDAP account** in one bot group (`BOT_LDAP_ALLOWED_GROUP`). meowGram keeps no bot
+   passwords and issues no bot tokens.
+2. **Every request carries HTTP Basic Auth** (the bot's uid and password), and only over HTTPS. Behind a
+   reverse proxy, meowGram trusts the proxy's `X-Forwarded-Proto: https` only from the addresses in
+   `BOT_TRUSTED_PROXY_CIDRS`. A bot reaches meowGram through the proxy, never the container directly.
+3. **meowGram checks LLDAP on every request**, nothing cached: over `ldaps://` only, a read-only reader
+   account (`BOT_LDAP_READER_DN`) looks the uid up, meowGram then binds as the bot to check its password,
+   and the bot must be directly in the bot group. Wrong password: 401. Not in the group: 403. LLDAP
+   unreachable: 503 with `Retry-After`.
+4. **Basic Auth opens two routes only:** `GET /api/messages/sync` and `POST /api/messages`. Never the
+   WebSocket, push, media or any group-management route.
+5. **The first accepted request creates the bot's meowGram identity**, keyed by the LLDAP account's
+   `entryUUID` (so a re-created account is a new bot) and shown by its uid. From then on people can add
+   it to a group from the member picker.
+6. **What a bot can read and write:** the lounge, and the groups a person has added it to. Sync with
+   `scope=member` for both in one stream, or `channel_id=<id>` for one group; a send takes the same
+   `channel_id`. Any other group answers 403. A bot never starts a group or adds itself.
+7. **Budgets and replays:** bots share the API budgets (`API_RATE_PER_MINUTE`, at least 30 with bots
+   on); 429 and 503 carry `Retry-After`. Each send needs an `Idempotency-Key`: the same key and text
+   gives back the first answer instead of a second message.
+
+It is off until `BOT_BASIC_AUTH_ENABLED=true`, and the `BOT_LDAP_*` settings are required then. The
+settings are in the [runbook, §13.4 and §13.9](runbook.md#134-bot-authentication-gate-ust-232), the
+wire contract in the [R2 API design](docs/releases/release-2/api-design.md) and the
+[R2.1 channels proposal](docs/releases/release-2.1/channels-proposal.md), and a working client in
+[`server/examples/lounge-bot`](server/examples/lounge-bot/README.md).
+
 ## Releases
 
 [Version 3](docs/releases/release-3/README.md) adds private groups, photos and
