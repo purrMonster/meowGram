@@ -48,10 +48,11 @@ func SendHandler(service *chat.MessageService, retention time.Duration) http.Han
 			return
 		}
 		var input struct {
-			Text    *string `json:"text_content"`
-			Channel *string `json:"channel_id"`
+			Text      *string `json:"text_content"`
+			Channel   *string `json:"channel_id"`
+			Recipient *string `json:"recipient"`
 		}
-		_, err = conversationBody(w, r, &input)
+		fields, err := conversationBody(w, r, &input)
 		if err != nil {
 			var large *http.MaxBytesError
 			status := 400
@@ -73,13 +74,27 @@ func SendHandler(service *chat.MessageService, retention time.Duration) http.Han
 			}
 			input.Channel = &id
 		}
-		result, err := service.SendIdempotentChannel(r.Context(), p, keys[0], *input.Text, input.Channel, retention)
+		var result *repository.SendResult
+		if _, direct := fields["recipient"]; direct {
+			// Refuse anything unclear, null included: read as "no recipient", it
+			// would put a private message in the lounge.
+			if _, both := fields["channel_id"]; both || input.Recipient == nil || p.Kind != "bot" {
+				conversationError(w, repository.ErrConversationInput)
+				return
+			}
+			result, err = service.SendIdempotentDirect(r.Context(), p, keys[0], *input.Text, *input.Recipient, retention)
+		} else {
+			result, err = service.SendIdempotentChannel(r.Context(), p, keys[0], *input.Text, input.Channel, retention)
+		}
 		if err != nil && !chat.IsDurableSend(err) {
 			status, code := 503, "unavailable"
 			var rate *chat.MessageRateError
 			switch {
 			case errors.Is(err, repository.ErrConversationForbidden), errors.Is(err, repository.ErrConversationInput):
 				conversationError(w, err)
+				return
+			case errors.Is(err, repository.ErrRecipientUnavailable):
+				writeSyncJSONError(w, 403, "recipient_unavailable", "this person can't be reached")
 				return
 			case errors.Is(err, repository.ErrIdempotencyConflict):
 				status, code = 409, "idempotency_conflict"

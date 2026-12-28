@@ -1,5 +1,9 @@
 # ADR 002 — lounge + groups, human-managed, Teams-style reuse
 
+> Extended 2026-12-28 (3.2): a bot may open a private chat with one person by sending
+> to them, see [bots writing to one person](../release-3/bot-private-chats.md).
+> Everything else about bots below still holds.
+
 Status: APPROVED by owner review of PR #51, 2026-10-23. Replaces the previous
 channel-owner proposal entirely. Implementation remains a later authorized step.
 

@@ -14,7 +14,8 @@ Use the shell function `dc` and the backup check from the
 3. Set `MEOWGRAM_VERSION=3.0.1` (3.0.0 lacks the pgx and go-jose security updates;
    the schema is the same), leave `MEDIA_ENABLED` and `NTFY_ENABLED` off, start.
    From 3.1.0 it's `MEOWGRAM_VERSION=3.1.0` with `WEB_PUSH_ENABLED` off too; schema
-   11, and the way back below still works from it.
+   11, and the way back below still works from it. 3.2.0 (schema 12) needs no new
+   settings; 3.1.0 refuses to start on schema 12, so take the backup first.
 4. Send a lounge message from an open 2.0.0 tab and from a fresh v3 one. Both arrive.
 
 **Going back** is still possible: stop the server, run
