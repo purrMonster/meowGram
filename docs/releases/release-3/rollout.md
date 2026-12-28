@@ -13,6 +13,8 @@ Use the shell function `dc` and the backup check from the
 2. Note the running image digests.
 3. Set `MEOWGRAM_VERSION=3.0.1` (3.0.0 lacks the pgx and go-jose security updates;
    the schema is the same), leave `MEDIA_ENABLED` and `NTFY_ENABLED` off, start.
+   From 3.1.0 it's `MEOWGRAM_VERSION=3.1.0` with `WEB_PUSH_ENABLED` off too; schema
+   11, and the way back below still works from it.
 4. Send a lounge message from an open 2.0.0 tab and from a fresh v3 one. Both arrive.
 
 **Going back** is still possible: stop the server, run
@@ -56,3 +58,18 @@ is delivered, so there is no guarantee.
 
 This is also the first run against a real Immich: the tests here used a stand-in
 that copies its answers.
+
+## 5. Web Push (3.1.0)
+
+1. On the node, a P-256 key that the container's user can read:
+   `(umask 077; openssl ecparam -name prime256v1 -genkey -noout -out deploy/secrets/web-push-key.pem)`.
+   Make it once: a new key means everyone turns notifications on again. (The fleet's
+   own `prepare.sh` does this step on percolator.)
+2. Set `WEB_PUSH_ENABLED=true`, `WEB_PUSH_KEY_FILE=/run/secrets/web-push-key.pem` and
+   `WEB_PUSH_SUBJECT` (an e-mail address or the site's `https://` address), restart.
+3. On an iPhone, from the Home Screen app: the bell next to your name, then **Turn on
+   notifications**.
+4. Lock the phone and have someone write. The notification arrives, and a tap opens
+   that chat.
+
+**Turning it off:** `WEB_PUSH_ENABLED=false` and restart; the app hides the option.
