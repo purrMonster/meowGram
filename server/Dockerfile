@@ -3,7 +3,7 @@
 # ==============================================================================
 # Build Stage
 # ==============================================================================
-FROM --platform=$BUILDPLATFORM golang:1.27.1-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 
@@ -39,7 +39,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
 # ==============================================================================
 # Production Runtime Stage (Minimal Alpine)
 # ==============================================================================
-FROM alpine:3.21
+FROM alpine:3.25
 
 # Install runtime certificates and timezone data
 RUN apk add --no-cache ca-certificates tzdata
