@@ -354,6 +354,25 @@ func TestAPIEndToEnd(t *testing.T) {
 	t.Run("channel_id_400", func(t *testing.T) {
 		expect(400, "POST", "/api/messages", "bot", botPassword, "channel", `{"text_content":"x","channel_id":"lounge"}`)
 	})
+	t.Run("bot_opens_private_chat", func(t *testing.T) {
+		data := expect(201, "POST", "/api/messages", "bot", botPassword, "reminder-1", `{"text_content":"for you only","recipient":"scratch-human"}`)
+		var m model.Message
+		if json.Unmarshal(data, &m) != nil || m.ChannelID == nil {
+			t.Fatal("private message has no chat")
+		}
+		if bytes.Contains(expect(200, "GET", syncPath, "human", "", "", ""), []byte("for you only")) {
+			t.Fatal("private message reached the lounge")
+		}
+		if !bytes.Contains(expect(200, "GET", syncPath+"&channel_id="+*m.ChannelID, "human", "", "", ""), []byte("for you only")) ||
+			!bytes.Contains(expect(200, "GET", "/api/conversations", "human", "", "", ""), []byte(*m.ChannelID)) {
+			t.Fatal("the person can't see their private chat")
+		}
+		expect(204, "POST", "/api/conversations/"+*m.ChannelID+"/leave", "human", "", "", "")
+		refusal := expect(403, "POST", "/api/messages", "bot", botPassword, "reminder-2", `{"text_content":"x","recipient":"scratch-human"}`)
+		if !bytes.Contains(refusal, []byte("recipient_unavailable")) {
+			t.Fatal("refusal has another code")
+		}
+	})
 	t.Run("basic_route_isolation", func(t *testing.T) {
 		expect(401, "POST", "/api/ws-ticket", "bot", botPassword, "", "")
 		expect(401, "HEAD", "/api/messages/sync", "bot", botPassword, "", "")

@@ -25,7 +25,7 @@ type SendResult struct {
 // CreateIdempotent commits the message and exact response together. authorizeWrite
 // runs only for a new operation under the transaction lock, never for a replay.
 func (r *MessageRepository) CreateIdempotent(ctx context.Context, p SendPrincipal, key, rawText, text string, retention time.Duration, authorizeWrite func() error) (*SendResult, error) {
-	return r.createIdempotent(ctx, p, key, rawText, text, nil, false, retention, authorizeWrite)
+	return r.createIdempotent(ctx, p, key, rawText, text, nil, nil, false, retention, authorizeWrite)
 }
 
 func (r *MessageRepository) CreateIdempotentChannel(ctx context.Context, p SendPrincipal, key, rawText, text string, channel *string, retention time.Duration, authorizeWrite func() error) (*SendResult, error) {
@@ -36,10 +36,22 @@ func (r *MessageRepository) CreateIdempotentChannel(ctx context.Context, p SendP
 		}
 		channel = &id
 	}
-	return r.createIdempotent(ctx, p, key, rawText, text, channel, true, retention, authorizeWrite)
+	return r.createIdempotent(ctx, p, key, rawText, text, channel, nil, true, retention, authorizeWrite)
 }
 
-func (r *MessageRepository) createIdempotent(ctx context.Context, p SendPrincipal, key, rawText, text string, channel *string, scoped bool, retention time.Duration, authorizeWrite func() error) (*SendResult, error) {
+// CreateIdempotentDirect sends to the private chat of the bot p and one person,
+// opening it in the same transaction when there is none. See directChat.
+func (r *MessageRepository) CreateIdempotentDirect(ctx context.Context, p SendPrincipal, key, rawText, text, recipient string, retention time.Duration, authorizeWrite func() error) (*SendResult, error) {
+	if p.Kind != "bot" {
+		return nil, ErrConversationInput
+	}
+	if _, err := NormalizePrincipal(PrincipalRef{"human", recipient}); err != nil {
+		return nil, err
+	}
+	return r.createIdempotent(ctx, p, key, rawText, text, nil, &recipient, true, retention, authorizeWrite)
+}
+
+func (r *MessageRepository) createIdempotent(ctx context.Context, p SendPrincipal, key, rawText, text string, channel, recipient *string, scoped bool, retention time.Duration, authorizeWrite func() error) (*SendResult, error) {
 	if (p.Kind != "human" && p.Kind != "bot") || p.ID == "" || len(key) < 1 || len(key) > 255 || retention < 168*time.Hour {
 		return nil, errors.New("invalid send parameters")
 	}
@@ -48,7 +60,12 @@ func (r *MessageRepository) createIdempotent(ctx context.Context, p SendPrincipa
 		return nil, err
 	}
 	defer tx.Rollback()
-	if scoped {
+	if recipient != nil {
+		// Same order as every membership change: member set first, then the rest.
+		if err = lockSets(ctx, tx, directRefs(p.ID, *recipient)); err != nil {
+			return nil, err
+		}
+	} else if scoped {
 		if err = readableChannel(ctx, tx, p, channel, true); err != nil {
 			return nil, err
 		}
@@ -60,6 +77,9 @@ func (r *MessageRepository) createIdempotent(ctx context.Context, p SendPrincipa
 	hash := sha256.Sum256([]byte(rawText))
 	if channel != nil {
 		hash = sha256.Sum256([]byte(fmt.Sprintf("meowgram:r21:channel:%s\x00%d:%s", *channel, len(rawText), rawText)))
+	}
+	if recipient != nil {
+		hash = sha256.Sum256([]byte(fmt.Sprintf("meowgram:direct:%d:%s\x00%d:%s", len(*recipient), *recipient, len(rawText), rawText)))
 	}
 	var oldHash, body []byte
 	var active bool
@@ -74,6 +94,9 @@ func (r *MessageRepository) createIdempotent(ctx context.Context, p SendPrincipa
 	if err == nil && active {
 		if scoped {
 			if err = readableChannel(ctx, tx, p, storedChannel, true); err != nil {
+				if recipient != nil && errors.Is(err, ErrConversationForbidden) {
+					return nil, ErrRecipientUnavailable
+				}
 				return nil, err
 			}
 		}
@@ -91,6 +114,14 @@ func (r *MessageRepository) createIdempotent(ctx context.Context, p SendPrincipa
 	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
+	}
+	if recipient != nil {
+		// Before the budget, like any refused chat; a failure below undoes it.
+		id, err := directChat(ctx, tx, p.ID, *recipient)
+		if err != nil {
+			return nil, err
+		}
+		channel = &id
 	}
 	if err := authorizeWrite(); err != nil {
 		return nil, err

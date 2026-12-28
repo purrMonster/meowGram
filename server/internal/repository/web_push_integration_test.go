@@ -51,7 +51,7 @@ func TestWebPushSubscriptionsBelongToTheirLatestOwnerAndAreBounded(t *testing.T)
 }
 
 func TestWebPushMigrationGoesDownCleanly(t *testing.T) {
-	db, m, _ := testutil.Database(t)
+	db, m, _ := testutil.DatabaseThrough(t, 11)
 	if err := m.Up(); err != nil {
 		t.Fatal(err)
 	}

@@ -17,17 +17,27 @@ type ScopedIdempotentMessageStore interface {
 	CreateIdempotentChannel(context.Context, repository.SendPrincipal, string, string, string, *string, time.Duration, func() error) (*repository.SendResult, error)
 }
 
+type DirectMessageStore interface {
+	CreateIdempotentDirect(context.Context, repository.SendPrincipal, string, string, string, string, time.Duration, func() error) (*repository.SendResult, error)
+}
+
 // SendIdempotent shares the WebSocket validator, write budget and publisher.
 // A replay consumes the route's authentication/API budgets but no write budget.
 func (s *MessageService) SendIdempotent(ctx context.Context, p repository.SendPrincipal, key, raw string, retention time.Duration) (*repository.SendResult, error) {
-	return s.sendIdempotent(ctx, p, key, raw, nil, false, retention)
+	return s.sendIdempotent(ctx, p, key, raw, nil, nil, false, retention)
 }
 
 func (s *MessageService) SendIdempotentChannel(ctx context.Context, p repository.SendPrincipal, key, raw string, channel *string, retention time.Duration) (*repository.SendResult, error) {
-	return s.sendIdempotent(ctx, p, key, raw, channel, true, retention)
+	return s.sendIdempotent(ctx, p, key, raw, channel, nil, true, retention)
 }
 
-func (s *MessageService) sendIdempotent(ctx context.Context, p repository.SendPrincipal, key, raw string, channel *string, scoped bool, retention time.Duration) (*repository.SendResult, error) {
+// SendIdempotentDirect is for bots: it writes to the private chat of p and one
+// person, opening it if needed.
+func (s *MessageService) SendIdempotentDirect(ctx context.Context, p repository.SendPrincipal, key, raw, recipient string, retention time.Duration) (*repository.SendResult, error) {
+	return s.sendIdempotent(ctx, p, key, raw, nil, &recipient, true, retention)
+}
+
+func (s *MessageService) sendIdempotent(ctx context.Context, p repository.SendPrincipal, key, raw string, channel, recipient *string, scoped bool, retention time.Duration) (*repository.SendResult, error) {
 	text := strings.TrimSpace(raw)
 	store, ok := s.store.(IdempotentMessageStore)
 	if !ok {
@@ -52,7 +62,13 @@ func (s *MessageService) sendIdempotent(ctx context.Context, p repository.SendPr
 	}
 	var result *repository.SendResult
 	var err error
-	if scoped {
+	if recipient != nil {
+		directStore, ok := s.store.(DirectMessageStore)
+		if !ok {
+			return nil, ErrMessagePersistence
+		}
+		result, err = directStore.CreateIdempotentDirect(ctx, p, key, raw, text, *recipient, retention, authorizeWrite)
+	} else if scoped {
 		channelStore, ok := s.store.(ScopedIdempotentMessageStore)
 		if !ok {
 			return nil, ErrMessagePersistence

@@ -84,6 +84,11 @@ where the two disagree, the runbook wins.
   Human OAuth remains unchanged. Basic Auth must not grant WebSocket tickets,
   push-device access or media access. See
   [Release 2 API design](docs/releases/release-2/api-design.md).
+  **Owner-approved extension (2026-12-28):** through the same send endpoint a bot
+  may open a private chat with one person and write to them there. It gets no
+  member lists, people search or other chat management, and must not reopen the
+  chat after the person leaves. See
+  [bots writing to one person](docs/releases/release-3/bot-private-chats.md).
 - **The Flutter app holds no client secret.** It's a public OAuth 2.0 client
   using Authorization Code + PKCE (S256), with client ID `meowgram`. The backend
   verifies access tokens (JWTs) against Authelia's JWKS: issuer

@@ -47,18 +47,8 @@ func (r *ConversationRepository) Create(ctx context.Context, actor string, name 
 		}
 		id := ""
 		if reuse {
-			keys := make([]string, len(refs))
-			for i, p := range refs {
-				keys[i] = principalKey(p)
-			}
-			// Exact current set, not creation set; hash is only a lock, never identity.
-			err := tx.QueryRowContext(ctx, `SELECT c.id FROM conversations c
-     WHERE c.name IS NULL
-     AND (SELECT count(*) FROM conversation_members m WHERE m.conversation_id=c.id)=$1
-     AND NOT EXISTS(SELECT 1 FROM conversation_members m WHERE m.conversation_id=c.id
-       AND NOT (m.member_kind||':'||coalesce(m.human_sub,m.bot_id::text)=ANY($2::text[])))
-     ORDER BY c.created_at,c.id LIMIT 1 FOR UPDATE OF c`, len(refs), keys).Scan(&id)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			var err error
+			if id, err = findUnnamed(ctx, tx, refs); err != nil {
 				return err
 			}
 			if id != "" {
@@ -77,14 +67,9 @@ func (r *ConversationRepository) Create(ctx context.Context, actor string, name 
 			}
 		}
 		if id == "" {
-			if err := tx.QueryRowContext(ctx, `INSERT INTO conversations(name,created_by_kind,created_by_id)
-       VALUES($1,'human',$2) RETURNING id`, name, actor).Scan(&id); err != nil {
+			var err error
+			if id, err = insertConversation(ctx, tx, name, actorRef, refs); err != nil {
 				return err
-			}
-			for _, p := range refs {
-				if err := insertMember(ctx, tx, id, p); err != nil {
-					return err
-				}
 			}
 			created = true
 		}
@@ -93,6 +78,39 @@ func (r *ConversationRepository) Create(ctx context.Context, actor string, name 
 		return err
 	})
 	return result, created, err
+}
+
+// findUnnamed returns the oldest unnamed conversation whose current members are
+// exactly refs, locked for update, or "". Call it under lockSets(refs).
+func findUnnamed(ctx context.Context, tx *sql.Tx, refs []PrincipalRef) (id string, err error) {
+	keys := make([]string, len(refs))
+	for i, p := range refs {
+		keys[i] = principalKey(p)
+	}
+	// Exact current set, not creation set; hash is only a lock, never identity.
+	err = tx.QueryRowContext(ctx, `SELECT c.id FROM conversations c
+     WHERE c.name IS NULL
+     AND (SELECT count(*) FROM conversation_members m WHERE m.conversation_id=c.id)=$1
+     AND NOT EXISTS(SELECT 1 FROM conversation_members m WHERE m.conversation_id=c.id
+       AND NOT (m.member_kind||':'||coalesce(m.human_sub,m.bot_id::text)=ANY($2::text[])))
+     ORDER BY c.created_at,c.id LIMIT 1 FOR UPDATE OF c`, len(refs), keys).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+func insertConversation(ctx context.Context, tx *sql.Tx, name *string, creator PrincipalRef, refs []PrincipalRef) (id string, err error) {
+	if err = tx.QueryRowContext(ctx, `INSERT INTO conversations(name,created_by_kind,created_by_id)
+       VALUES($1,$2,$3) RETURNING id`, name, creator.Kind, creator.ID).Scan(&id); err != nil {
+		return "", err
+	}
+	for _, p := range refs {
+		if err = insertMember(ctx, tx, id, p); err != nil {
+			return "", err
+		}
+	}
+	return id, nil
 }
 
 // A mutation locks old/new typed sets in stable order, then locks the conversation,

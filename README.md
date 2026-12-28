@@ -103,7 +103,9 @@ login, so they have their own, narrower way in:
    it to a group from the member picker.
 6. **What a bot can read and write:** the lounge, and the groups a person has added it to. Sync with
    `scope=member` for both in one stream, or `channel_id=<id>` for one group; a send takes the same
-   `channel_id`. Any other group answers 403. A bot never starts a group or adds itself.
+   `channel_id`. Any other group answers 403. A bot never adds itself to a group.
+   From 3.2 it can also write to one person with `recipient=<their Authelia sub>`: that opens their
+   [private chat](docs/releases/release-3/bot-private-chats.md), until the person leaves it.
 7. **Budgets and replays:** bots share the API budgets (`API_RATE_PER_MINUTE`, at least 30 with bots
    on); 429 and 503 carry `Retry-After`. Each send needs an `Idempotency-Key`: the same key and text
    gives back the first answer instead of a second message.

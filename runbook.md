@@ -1834,3 +1834,32 @@ fleet. All are in the [rollout](docs/releases/release-3/rollout.md).
 
 **Where we stopped / next step:** the owner reviews and merges, tags `v3.0.0`, adds
 the settings and secrets to the fleet repository, and follows the rollout.
+
+## 17. 3.2: bots write to one person (2026-12-28)
+
+**What:** `POST /api/messages` takes `recipient` (a person's Authelia `sub`) from a
+bot. The server finds or opens the private chat of exactly those two and stores the
+message, in one transaction. Contract, answers and rules:
+[bots writing to one person](docs/releases/release-3/bot-private-chats.md). No new
+route, setting or client change.
+
+**Why:** tabbyTally's bot sends each person their own reminders. Before, a person had
+to make a chat with the bot first.
+
+**Decided:** after the person leaves or removes the bot, the bot is refused and only
+the person can start again. Remembering that needs a record, so there is a migration:
+12 adds `bot_direct_chats`. Unknown and departed people get the same
+`403 recipient_unavailable`, a code of its own so that a bot can tell it from its own
+account being refused.
+
+**Schema:** 11 to 12, additive, applied at start. 3.1.0 refuses to start on it, so the
+way back from 3.2.0 is the backup taken before the upgrade.
+
+**Evidence:** the server suites against PostgreSQL 16, with races between first
+messages, repeated keys and a person starting the same chat. The real-server,
+LDAPS and upgrade checks run in CI on the pull request.
+
+**Not checked:** the fleet, and tabbyTally itself.
+
+**Where we stopped / next step:** the owner merges and tags `v3.2.0`; then the fleet
+pin moves to it.

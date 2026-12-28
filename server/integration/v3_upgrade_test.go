@@ -430,7 +430,7 @@ func TestV3Return(t *testing.T) {
 	}
 
 	s := d.start(v3Server, v3Migrations, database)
-	version("11")
+	version("12")
 	group := s.group("whiskers", "Trip", "felix")
 	s.ok("felix", "PUT", "/api/conversations/lounge/mute", `{"muted":true}`)
 	s.share("whiskers", "", "lounge photo")
@@ -439,8 +439,8 @@ func TestV3Return(t *testing.T) {
 	}
 	s.stop()
 
-	d.refusesToStart(v2Server, v2Migrations, database, "no migration found for version 11")
-	version("11")
+	d.refusesToStart(v2Server, v2Migrations, database, "no migration found for version 12")
+	version("12")
 
 	// No group message yet: 2.0.0 runs again and keeps everything.
 	if out, ok := d.goBack(database); !ok {
@@ -456,7 +456,7 @@ func TestV3Return(t *testing.T) {
 
 	// Forward again: nothing is lost, the group included.
 	s = d.start(v3Server, v3Migrations, database)
-	version("11")
+	version("12")
 	history := s.ok("whiskers", "GET", fullHistory, "")
 	d.mustHave("v3 history", history, "before upgrade", "sent on 2.0.0 again", `"media":`)
 	d.mustHave("v3 chats", s.ok("felix", "GET", "/api/conversations", ""), group)
@@ -467,15 +467,15 @@ func TestV3Return(t *testing.T) {
 	if out, ok := d.goBack(database); ok || !strings.Contains(out, "a group has messages") {
 		t.Fatalf("return with a group message: %s", out)
 	}
-	version("11")
+	version("12")
 	d.exec(database, "UPDATE schema_migrations SET dirty = true")
 	if out, ok := d.goBack(database); ok || !strings.Contains(out, "not a clean v3 database") {
 		t.Fatalf("return from a dirty schema: %s", out)
 	}
 	d.refusesToStart(v3Server, v3Migrations, database, "Dirty")
-	d.exec(database, "UPDATE schema_migrations SET dirty = false, version = 12")
-	d.refusesToStart(v3Server, v3Migrations, database, "no migration found for version 12")
-	d.exec(database, "UPDATE schema_migrations SET version = 11")
+	d.exec(database, "UPDATE schema_migrations SET dirty = false, version = 13")
+	d.refusesToStart(v3Server, v3Migrations, database, "no migration found for version 13")
+	d.exec(database, "UPDATE schema_migrations SET version = 12")
 
 	// Why it is refused: forced back on a copy, 2.0.0 shows the group to luna.
 	forced := d.database("v3_forced", d.dump(database))
