@@ -87,6 +87,10 @@ services:
       - NTFY_TOKEN_FILE=${NTFY_TOKEN_FILE:-}
       - NTFY_TOPIC_KEY_FILE=${NTFY_TOPIC_KEY_FILE:-}
       - NTFY_TIMEOUT=${NTFY_TIMEOUT:-5s}
+      - WEB_PUSH_ENABLED=${WEB_PUSH_ENABLED:-false}
+      - WEB_PUSH_KEY_FILE=${WEB_PUSH_KEY_FILE:-}
+      - WEB_PUSH_SUBJECT=${WEB_PUSH_SUBJECT:-}
+      - WEB_PUSH_TIMEOUT=${WEB_PUSH_TIMEOUT:-10s}
       - PUSH_COALESCE_INTERVAL=${PUSH_COALESCE_INTERVAL:-30s}
       # FCM service account: place the JSON at deploy/secrets/fcm-service-account.json
       # (gitignored) and set GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/fcm-service-account.json.

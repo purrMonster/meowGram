@@ -11,6 +11,7 @@ import 'package:meowgram_client/src/config/server_config_controller.dart';
 import 'package:meowgram_client/src/platform/device_insets.dart';
 import 'package:meowgram_client/src/platform/inset_media_query.dart';
 import 'package:meowgram_client/src/push/fcm_service.dart';
+import 'package:meowgram_client/src/push/web_push_platform.dart';
 import 'package:meowgram_client/src/routes/app_router.dart';
 import 'package:meowgram_client/src/services/background_message_service.dart';
 import 'package:meowgram_client/src/services/notification_service.dart';
@@ -54,6 +55,11 @@ Future<void> main() async {
   authController.addLogoutHook(AccountStores.clearAll);
   authController.addLogoutHook(BackgroundMessageService.clearCheckpoint);
   authController.addLogoutHook(() => NotificationService().cancelAll());
+  // The browser forgets this device's push address; the server drops it when
+  // the push service next reports it gone.
+  authController.addLogoutHook(() async {
+    await WebPushPlatform().unsubscribe();
+  });
   await authController.initialize();
 
   runApp(MeowGramApp(

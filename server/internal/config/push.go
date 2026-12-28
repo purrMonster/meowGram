@@ -16,6 +16,37 @@ type Ntfy struct {
 	Timeout      time.Duration
 }
 
+// WebPush holds the optional Web Push provider for browsers and Home Screen apps.
+// Disabled needs no other value.
+type WebPush struct {
+	Enabled bool
+	KeyFile string
+	Subject string
+	Timeout time.Duration
+	// PublicKey is set at startup from KeyFile, for /api/client-config.
+	PublicKey string
+}
+
+func loadWebPush() (WebPush, error) {
+	w := WebPush{Timeout: 10 * time.Second}
+	if raw := os.Getenv("WEB_PUSH_ENABLED"); raw != "" {
+		var err error
+		if w.Enabled, err = strconv.ParseBool(raw); err != nil {
+			return WebPush{}, errors.New("WEB_PUSH_ENABLED must be true or false")
+		}
+	}
+	if !w.Enabled {
+		return w, nil
+	}
+	w.KeyFile, w.Subject = os.Getenv("WEB_PUSH_KEY_FILE"), os.Getenv("WEB_PUSH_SUBJECT")
+	if w.KeyFile == "" || w.Subject == "" {
+		return WebPush{}, errors.New("WEB_PUSH_KEY_FILE and WEB_PUSH_SUBJECT are required when WEB_PUSH_ENABLED=true")
+	}
+	var err error
+	w.Timeout, err = boundedDuration("WEB_PUSH_TIMEOUT", 10*time.Second, 100*time.Millisecond, 30*time.Second)
+	return w, err
+}
+
 func loadPush() (Ntfy, time.Duration, error) {
 	interval, err := boundedDuration("PUSH_COALESCE_INTERVAL", 30*time.Second, time.Second, time.Hour)
 	if err != nil {

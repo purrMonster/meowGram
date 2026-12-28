@@ -11,7 +11,8 @@ import (
 
 const (
 	// PushTitle and PushBody are the whole visible alert, for every conversation
-	// and provider: no text, sender, group name, id or member count.
+	// and provider: no text, sender, group name, id or member count. Web Push alone
+	// adds the conversation's id, encrypted for the device, so a tap opens it.
 	PushTitle = "meowGram"
 	PushBody  = "New message"
 
@@ -24,7 +25,8 @@ const (
 )
 
 // PushActivity says that something new was sent. It is for choosing recipients
-// only: a provider must not put any of it in an alert.
+// only: a provider must not put any of it in an alert, except Web Push, whose
+// payload is encrypted for the device and carries ChannelID to open the chat.
 type PushActivity struct {
 	ChannelID *string // nil is the lounge
 	// ExcludeHuman is the only human sender since the last alert. It is empty for

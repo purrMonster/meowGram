@@ -423,6 +423,7 @@ Mobile software keyboards require dynamic layout insets to avoid obstructing the
 | `READ_TIMEOUT_SECONDS` / `WRITE_TIMEOUT_SECONDS` / `IDLE_TIMEOUT_SECONDS` | `15` / `15` / `60` | same | `http.Server` timeouts. |
 | `MEDIA_*`, `IMMICH_*` | off | deployment-specific | Photos and videos, see the [media contract](docs/releases/release-3/media-contract.md). The API key is read from `IMMICH_API_KEY_FILE` on the server, never from a client define. |
 | `NTFY_*`, `PUSH_COALESCE_INTERVAL` | off | deployment-specific | iPhone alerts, see the [alerts contract](docs/releases/release-3/alerts-contract.md). |
+| `WEB_PUSH_*` | off | deployment-specific | Notifications in browsers and Home Screen apps, see the [Web Push contract](docs/releases/release-3/web-push-contract.md). |
 | `AUTHELIA_JWKS_URL` | *(Derived)* | `https://auth.example.home.arpa/jwks.json` | URL for Authelia public keys (JWKS). Derived from `AUTHELIA_ISSUER`. |
 | `POSTGRES_USER` | `meowgram` | `meowgram_prod` | PostgreSQL user account. |
 | `POSTGRES_PASSWORD` | `meowgram_secret_dev...` | *(Strong secret)* | PostgreSQL password. |
@@ -751,7 +752,7 @@ To achieve real-time alerts, Apple mandates the use of Remote Push Notifications
 #### Consequences (added in 1.0.1)
 - **Topics have no access control**: any install of the app can subscribe to `room_lounge`, signed in or not. Therefore the payload must never carry message text or sender identity. 1.0.1 sends a content-free, collapsed "New messages in the lounge" notice.
 - The "no device-token fan-out" advantage is exactly what causes the exposure. The planned follow-up is per-device tokens registered through an authenticated endpoint, with data-only pings, so only signed-in devices are notified.
-- Web push (service worker + VAPID key) and Windows (no FCM plugin) are not supported; Windows relies on the live WebSocket while the app runs.
+- Windows (no FCM plugin) relies on the live WebSocket while the app runs. Web push without FCM, signed with the server's own VAPID key, came in 3.1 for browsers and Home Screen apps: see the [Web Push contract](docs/releases/release-3/web-push-contract.md).
 
 ### 10.10 Brand Assets & Launcher Icons
 

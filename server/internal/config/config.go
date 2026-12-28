@@ -32,6 +32,7 @@ type Config struct {
 	AutheliaAudience      string
 	GoogleCredentials     string
 	Ntfy                  Ntfy
+	WebPush               WebPush
 	PushCoalesceInterval  time.Duration
 	Media                 Media
 	SyncEndpoint          string
@@ -254,6 +255,10 @@ func Load() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	webPush, err := loadWebPush()
+	if err != nil {
+		return nil, err
+	}
 	media, err := loadMedia(immichAPIURL)
 	if err != nil {
 		return nil, err
@@ -266,14 +271,14 @@ func Load() (*Config, error) {
 	if botAuth.Enabled && (limits.APIPerMinute < 30 || limits.GlobalPerMinute < 60) {
 		return nil, errors.New("bot API budget must be at least 30/min and shared ingress at least 60/min")
 	}
-	for _, reserved := range []string{"/api/ws-ticket", wsTicketEndpoint, "/ws", wsEndpoint, "/api/push/devices", normalizePath(os.Getenv("PUSH_DEVICE_ENDPOINT"), "/api/push/devices"), "/healthz", healthEndpoint, "/api/client-config", "/api/media"} {
+	for _, reserved := range []string{"/api/ws-ticket", wsTicketEndpoint, "/ws", wsEndpoint, "/api/push/devices", normalizePath(os.Getenv("PUSH_DEVICE_ENDPOINT"), "/api/push/devices"), "/healthz", healthEndpoint, "/api/client-config", "/api/media", "/api/push/web"} {
 		if sendEndpoint == reserved {
 			return nil, errors.New("MESSAGE_SEND_ENDPOINT conflicts with a reserved route")
 		}
 	}
 	conversationsEndpoint := normalizePath(os.Getenv("CONVERSATIONS_ENDPOINT"), "/api/conversations")
 	principalsEndpoint := normalizePath(os.Getenv("PRINCIPALS_ENDPOINT"), "/api/principals")
-	if err := ValidateConversationEndpoints(conversationsEndpoint, principalsEndpoint, "/api/messages", sendEndpoint, "/api/messages/sync", syncEndpoint, "/api/ws-ticket", wsTicketEndpoint, "/ws", wsEndpoint, "/api/push/devices", normalizePath(os.Getenv("PUSH_DEVICE_ENDPOINT"), "/api/push/devices"), "/healthz", healthEndpoint, "/api/client-config", "/api/media"); err != nil {
+	if err := ValidateConversationEndpoints(conversationsEndpoint, principalsEndpoint, "/api/messages", sendEndpoint, "/api/messages/sync", syncEndpoint, "/api/ws-ticket", wsTicketEndpoint, "/ws", wsEndpoint, "/api/push/devices", normalizePath(os.Getenv("PUSH_DEVICE_ENDPOINT"), "/api/push/devices"), "/healthz", healthEndpoint, "/api/client-config", "/api/media", "/api/push/web"); err != nil {
 		return nil, err
 	}
 	return &Config{
@@ -299,7 +304,7 @@ func Load() (*Config, error) {
 		ImmichDomain:       immichDomain,
 		ImmichAPIURL:       immichAPIURL,
 		GoogleCredentials:  googleCredentials,
-		Ntfy:               ntfy, PushCoalesceInterval: pushInterval, Media: media,
+		Ntfy:               ntfy, WebPush: webPush, PushCoalesceInterval: pushInterval, Media: media,
 		ReadTimeout:  readTimeout,
 		WriteTimeout: writeTimeout,
 		IdleTimeout:  idleTimeout,

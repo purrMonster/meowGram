@@ -29,6 +29,15 @@ type ClientConfigResponse struct {
 	Media *ClientMediaConfig `json:"media,omitempty"`
 	// Absent when alerts through ntfy are off, and before 3.0.
 	AlertsPath string `json:"alerts_path,omitempty"`
+	// Absent when Web Push is off, and before 3.1.
+	WebPush *ClientWebPushConfig `json:"web_push,omitempty"`
+}
+
+// ClientWebPushConfig is what a browser needs to subscribe: where to register,
+// and the server's public VAPID key (its applicationServerKey).
+type ClientWebPushConfig struct {
+	Path string `json:"path"`
+	Key  string `json:"key"`
 }
 
 // ClientMediaConfig lets the app refuse a file before sending it.
@@ -49,6 +58,10 @@ func ClientConfigHandler(cfg *config.Config) http.HandlerFunc {
 	if cfg.Ntfy.Enabled {
 		alerts = AlertsPath
 	}
+	var webPush *ClientWebPushConfig
+	if cfg.WebPush.Enabled && cfg.WebPush.PublicKey != "" {
+		webPush = &ClientWebPushConfig{Path: WebPushPath, Key: cfg.WebPush.PublicKey}
+	}
 	body, _ := json.Marshal(ClientConfigResponse{
 		Issuer:          cfg.AutheliaIssuer,
 		ClientID:        cfg.AutheliaClientID,
@@ -62,6 +75,7 @@ func ClientConfigHandler(cfg *config.Config) http.HandlerFunc {
 		PrincipalsPath:    cfg.PrincipalsEndpoint,
 		Media:             media,
 		AlertsPath:        alerts,
+		WebPush:           webPush,
 	})
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

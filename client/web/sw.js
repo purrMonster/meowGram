@@ -141,3 +141,46 @@ self.addEventListener('fetch', (event) => {
     })
   );
 });
+
+// ── Web Push (runbook: "Web Push") ───────────────────────────────────────────
+// The server sends the same words every alert uses, and the chat's id so a tap
+// can open it. The payload is encrypted for this device; the push service never
+// sees it. Anything unexpected still shows the plain alert: iOS ends a Home
+// Screen app's push subscription after pushes that show nothing.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (_) {}
+  const chat = typeof data.chat === 'string' ? data.chat : '';
+  const title = typeof data.title === 'string' && data.title ? data.title : 'meowGram';
+  const body = typeof data.body === 'string' && data.body ? data.body : 'New message';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: 'icons/Icon-192.png',
+      badge: 'icons/Icon-192.png',
+      // One notification per chat: a newer one replaces the older.
+      tag: 'meowgram-' + (chat || 'lounge'),
+      data: { chat },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const chat = (event.notification.data && event.notification.data.chat) || '';
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
+    if (open) {
+      await open.focus();
+      open.postMessage({ type: 'meowgram-open-chat', chat });
+      return;
+    }
+    // The app reads ?chat= once on start (web_push_platform_web.dart).
+    const url = new URL(self.registration.scope);
+    url.searchParams.set('chat', chat);
+    await self.clients.openWindow(url.toString());
+  })());
+});

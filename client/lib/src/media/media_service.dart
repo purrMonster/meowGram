@@ -116,6 +116,7 @@ class MediaService extends ChangeNotifier {
 
   MediaSettings? _settings;
   String? _alertsPath;
+  WebPushSettings? _webPush;
   bool _disposed = false;
   bool _sending = false;
   final List<OutgoingMedia> _outgoing = [];
@@ -130,6 +131,10 @@ class MediaService extends ChangeNotifier {
   /// Where people set up alerts in the ntfy app. Comes in the same answer as
   /// [settings]; null when the server doesn't offer them.
   String? get alertsPath => _alertsPath;
+
+  /// Where browsers register for notifications, with the server's key. Null
+  /// when the server doesn't send them (or is older than 3.1).
+  WebPushSettings? get webPush => _webPush;
 
   /// The person's own photos and videos, once the server has posted them.
   Stream<ChatMessage> get posted => _posted.stream;
@@ -150,6 +155,7 @@ class MediaService extends ChangeNotifier {
       final alerts = body['alerts_path'];
       _alertsPath =
           alerts is String && alerts.startsWith('/') ? alerts : null;
+      _webPush = WebPushSettings.fromJson(body['web_push']);
       notifyListeners();
     } catch (_) {
       // Offline: sharing needs the server anyway.
@@ -441,4 +447,32 @@ class MediaService extends ChangeNotifier {
     _client.close();
     super.dispose();
   }
+}
+
+
+/// The server's `web_push` settings.
+@immutable
+class WebPushSettings {
+  final String path;
+
+  /// The server's public VAPID key, base64url.
+  final String key;
+
+  const WebPushSettings({required this.path, required this.key});
+
+  static WebPushSettings? fromJson(Object? json) {
+    if (json case {'path': final String path, 'key': final String key}
+        when path.startsWith('/') &&
+            RegExp(r'^[A-Za-z0-9_-]{80,100}={0,2}$').hasMatch(key)) {
+      return WebPushSettings(path: path, key: key);
+    }
+    return null;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is WebPushSettings && other.path == path && other.key == key;
+
+  @override
+  int get hashCode => Object.hash(path, key);
 }

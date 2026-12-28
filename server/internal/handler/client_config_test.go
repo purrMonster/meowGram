@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"meowgram/server/internal/config"
@@ -68,6 +69,25 @@ func TestClientConfigOffersMediaOnlyWhenOn(t *testing.T) {
 		}
 		if string(got["media"]) != want {
 			t.Errorf("on=%v: %s", on, got["media"])
+		}
+	}
+}
+
+func TestClientConfigOffersWebPushOnlyWhenOn(t *testing.T) {
+	cfg := &config.Config{WebPush: config.WebPush{KeyFile: "/run/secrets/vapid.pem", PublicKey: "BPublicKey"}}
+	for on, want := range map[bool]string{false: "", true: `{"path":"/api/push/web","key":"BPublicKey"}`} {
+		cfg.WebPush.Enabled = on
+		res := httptest.NewRecorder()
+		ClientConfigHandler(cfg).ServeHTTP(res, httptest.NewRequest("GET", ClientConfigPath, nil))
+		var got map[string]json.RawMessage
+		if err := json.Unmarshal(res.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if string(got["web_push"]) != want {
+			t.Errorf("on=%v: %s", on, got["web_push"])
+		}
+		if strings.Contains(res.Body.String(), "vapid.pem") {
+			t.Fatal("the key file's path is public")
 		}
 	}
 }
