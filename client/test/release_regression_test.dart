@@ -201,6 +201,44 @@ void main() {
       auth.dispose();
     });
 
+    test('takes tokens another window already refreshed, spending none',
+        () async {
+      // Authelia retires a refresh token once it's used, and ends the session
+      // if a retired one comes back. The Home Screen app and a browser tab share
+      // stored tokens, so the window that refreshes second must not reuse it.
+      final storage = TokenStorage(storage: MemSecureStorage());
+      await storage.saveTokens(TokenData(
+        accessToken: jwt({'sub': 'me', 'preferred_username': 'whiskers'}),
+        refreshToken: 'refresh-1',
+        expiresAt: DateTime.now().add(const Duration(minutes: 30)),
+      ));
+      var tokenCalls = 0;
+      final auth = AuthController(
+        oidcService: OidcService(
+          httpClient: oidcClient((_) async {
+            tokenCalls++;
+            return http.Response('{"error":"invalid_grant"}', 400);
+          }),
+        ),
+        platformHelper: FakeRedirectHelper(),
+        tokenStorage: storage,
+      );
+      await auth.initialize();
+
+      final other = jwt({'sub': 'me', 'preferred_username': 'whiskers'});
+      await storage.saveTokens(TokenData(
+        accessToken: other,
+        refreshToken: 'refresh-2',
+        expiresAt: DateTime.now().add(const Duration(hours: 1)),
+      ));
+      await auth.refreshSession();
+
+      expect(tokenCalls, 0);
+      expect(auth.isAuthenticated, isTrue);
+      expect(auth.accessToken, other);
+      auth.dispose();
+    });
+
     test('web: completes login from the redirect on startup', () async {
       String? sentVerifier;
       final auth = AuthController(
