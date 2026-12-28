@@ -6,15 +6,16 @@
 -- Stop the server first and take a backup. Then, from the deploy folder:
 --   docker compose exec -T postgres psql -U meowgram -d meowgram \
 --     -v ON_ERROR_STOP=1 < scripts/return_to_2.0.0.sql
--- Starting v3 again later brings the database forward by itself.
+-- Starting v3 again later brings the database forward by itself. From 3.1
+-- (schema 11) the Web Push table stays: 2.0.0 ignores it, and v3 keeps it.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 LOCK TABLE schema_migrations, messages IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
     IF (SELECT count(*) FROM schema_migrations) <> 1
-       OR NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version = 10 AND NOT dirty) THEN
-        RAISE EXCEPTION 'Stopped: this is not a clean v3 database (schema 10). Nothing was changed.';
+       OR NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version IN (10, 11) AND NOT dirty) THEN
+        RAISE EXCEPTION 'Stopped: this is not a clean v3 database (schema 10 or 11). Nothing was changed.';
     END IF;
     IF EXISTS (SELECT 1 FROM messages WHERE channel_id IS NOT NULL) THEN
         RAISE EXCEPTION 'Stopped: a group has messages, and 2.0.0 would show them to everyone. Nothing was changed.';
