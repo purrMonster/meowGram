@@ -109,6 +109,11 @@ def rename_releases(apply):
     for rel in api(f'repos/{REPO}/releases?per_page=100'):
         old = rel['tag_name'].removeprefix('v')
         if old not in NAMES:
+            fixed = renamed(rel['body'], old, old)   # 0.3.3's notes link to a comparison with v3.2.0
+            if fixed != (rel['body'] or ''):
+                print(f"links    {rel['name']}")
+                if apply:
+                    api(f"repos/{REPO}/releases/{rel['id']}", 'PATCH', body=fixed)
             continue
         new = NAMES[old][0]
         print(f"release  {rel['name']} -> meowGram {new} ({len(rel['assets'])} files{', draft' if rel['draft'] else ''})")
