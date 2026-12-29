@@ -232,11 +232,11 @@ void main() {
 
       expect(find.text('My own message'), findsOneWidget);
       // Sender label should be omitted for self to reduce noise
-      expect(find.text('@whiskers'), findsNothing);
+      expect(find.textContaining('whiskers'), findsNothing);
       // Nothing tells the app who has read it, so it must not claim so.
       expect(find.byIcon(Icons.done_all_rounded), findsNothing);
 
-      final align = tester.widget<Align>(find.byType(Align));
+      final align = tester.widget<Align>(find.byType(Align).first);
       expect(align.alignment, equals(Alignment.centerRight));
     });
 
@@ -262,9 +262,9 @@ void main() {
       );
 
       expect(find.text('Hello from peer!'), findsOneWidget);
-      expect(find.text('@felix'), findsOneWidget);
+      expect(find.text('felix · ${msg.formattedTime}'), findsOneWidget);
 
-      final align = tester.widget<Align>(find.byType(Align));
+      final align = tester.widget<Align>(find.byType(Align).first);
       expect(align.alignment, equals(Alignment.centerLeft));
     });
 
@@ -317,7 +317,7 @@ void main() {
       await tester.pump();
 
       // Find and press send button
-      final sendButton = find.byIcon(Icons.send_rounded);
+      final sendButton = find.byIcon(Icons.arrow_upward_rounded);
       expect(sendButton, findsOneWidget);
       await tester.tap(sendButton);
       await tester.pump();
@@ -349,7 +349,7 @@ void main() {
 
       await tester.pump();
 
-      expect(find.text('# general-lounge'), findsOneWidget);
+      expect(find.text('The lounge'), findsOneWidget);
       expect(find.byType(ChatInputBar), findsOneWidget);
       expect(find.text('Purr… 😺'), findsWidgets);
 

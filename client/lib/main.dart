@@ -17,6 +17,7 @@ import 'package:meowgram_client/src/services/background_message_service.dart';
 import 'package:meowgram_client/src/services/notification_service.dart';
 import 'package:meowgram_client/src/storage/account_store.dart';
 import 'package:meowgram_client/src/theme/app_theme.dart';
+import 'package:meowgram_client/src/widgets/glass.dart';
 
 /// Startup order (offline-first, AGENTS.md):
 /// 1. Local-only work before the first frame: Hive and the stored session.
@@ -147,7 +148,10 @@ class _MeowGramAppState extends State<MeowGramApp> with WidgetsBindingObserver {
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
       builder: (context, child) =>
-          InsetMediaQuery(insets: deviceInsets, child: child!),
+          InsetMediaQuery(
+        insets: deviceInsets,
+        child: ClockStrip(child: child!),
+      ),
     );
   }
 }

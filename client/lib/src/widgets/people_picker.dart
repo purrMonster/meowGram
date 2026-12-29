@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:meowgram_client/src/models/conversation.dart';
 import 'package:meowgram_client/src/services/conversation_api.dart';
+import 'package:meowgram_client/src/widgets/cat.dart';
+import 'package:meowgram_client/src/widgets/glass.dart';
+import 'package:meowgram_client/src/widgets/scrolling.dart';
 
 /// Searches people and bots by name and reports taps on them.
 class PeoplePicker extends StatefulWidget {
@@ -84,6 +87,8 @@ class _PeoplePickerState extends State<PeoplePicker> {
           child: TextField(
             autofocus: true,
             maxLength: 100,
+            autocorrect: false,
+            textInputAction: TextInputAction.search,
             decoration: const InputDecoration(
               labelText: 'Find people and bots',
               prefixIcon: Icon(Icons.search_rounded),
@@ -107,48 +112,43 @@ class _PeoplePickerState extends State<PeoplePicker> {
                     ),
                   ),
                 )
-              : ListView(
-                  children: [
-                    for (final person in results ?? const <Principal>[])
-                      ListTile(
-                        leading: PrincipalAvatar(person),
-                        title: Text(person.displayName),
-                        trailing: widget.selected.contains(person)
-                            ? Icon(
-                                Icons.check_circle_rounded,
-                                color: Theme.of(context).colorScheme.primary,
-                                semanticLabel: 'Selected',
-                              )
-                            : null,
-                        onTap: () => widget.onTap(person),
-                      ),
-                  ],
+              : PageScrollbar(
+                  child: ListView(
+                    primary: true,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      8,
+                      16,
+                      bottomPadding(context),
+                    ),
+                    children: [
+                      if (results != null)
+                        GroupedCard(
+                          children: [
+                            for (final person in results)
+                              ListTile(
+                                leading: CatOf(person, size: 36),
+                                title: Text(person.displayName),
+                                trailing: widget.selected.contains(person)
+                                    ? Icon(
+                                        Icons.check_circle_rounded,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .primary,
+                                        semanticLabel: 'Selected',
+                                      )
+                                    : null,
+                                onTap: () => widget.onTap(person),
+                              ),
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
         ),
       ],
-    );
-  }
-}
-
-class PrincipalAvatar extends StatelessWidget {
-  final Principal principal;
-
-  const PrincipalAvatar(this.principal, {super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final label = principal.label;
-    final colors = Theme.of(context).colorScheme;
-    return CircleAvatar(
-      radius: 18,
-      backgroundColor: colors.surfaceContainerHighest,
-      foregroundColor: colors.onSurface,
-      child: principal.isBot
-          ? const Icon(Icons.smart_toy_outlined, size: 20)
-          : Text(
-              label.isEmpty ? '?' : label.characters.first.toUpperCase(),
-              style: Theme.of(context).textTheme.titleSmall,
-            ),
     );
   }
 }

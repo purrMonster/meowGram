@@ -123,7 +123,7 @@ where the two disagree, the runbook wins.
 - **Adaptive layout.** The chat input respects `SafeArea` and
   `MediaQuery.viewInsetsOf(context)` so the software keyboard never covers it on
   mobile, with no extra padding on web and desktop. The 800 px breakpoint splits
-  the dual-pane (desktop, tablet) and drawer (phone) layouts.
+  the dual-pane (desktop, tablet) and stacked (phone) layouts.
 
 ## 3. How it's deployed now
 

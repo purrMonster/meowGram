@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:meowgram_client/src/media/media_service.dart';
+import 'package:meowgram_client/src/widgets/glass.dart';
 
 /// The photos and videos of one conversation that are not posted yet.
 class OutgoingList extends StatelessWidget {
@@ -14,12 +15,18 @@ class OutgoingList extends StatelessWidget {
         builder: (context, _) {
           final items = media.outgoing(channelId);
           if (items.isEmpty) return const SizedBox.shrink();
-          return ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 180),
-            child: ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              children: [for (final o in items) _tile(context, o)],
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: GlassPanel(
+              radius: 24,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 180),
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+                  children: [for (final o in items) _tile(context, o)],
+                ),
+              ),
             ),
           );
         },

@@ -95,6 +95,7 @@ class AccountStore {
   static String _messagePrefix(String? c) => 'm:${_conversationKey(c)}:';
   static String _cursorKey(String? c) => 'c:${_conversationKey(c)}';
   static String _draftKey(String? c) => 'd:${_conversationKey(c)}';
+  static const String _lightPrefix = 'l:';
   static const String _listKey = 'conversations';
 
   LocalMessageRepository messages(String? channelId) =>
@@ -119,6 +120,38 @@ class AccountStore {
       ? _write({}, [_draftKey(channelId)])
       : _write({_draftKey(channelId): text}, []);
 
+  /// The newest cached message of every conversation; key null is the lounge.
+  Future<Map<String?, ChatMessage>> latestMessages() async {
+    final newest = <String, (DateTime, Map<dynamic, dynamic>)>{};
+    for (final MapEntry(:key, :value) in (await _read)().entries) {
+      if (!key.startsWith('m:') || value is! Map) continue;
+      final at = DateTime.tryParse(value['created_at']?.toString() ?? '');
+      if (at == null) continue;
+      final conversation = key.split(':')[1];
+      final known = newest[conversation];
+      if (known == null || at.isAfter(known.$1)) {
+        newest[conversation] = (at, value);
+      }
+    }
+    return {
+      for (final MapEntry(:key, :value) in newest.entries)
+        (key == 'lounge' ? null : key):
+            ChatMessage.fromJson(Map<String, dynamic>.from(value.$2)),
+    };
+  }
+
+  /// The chosen light per conversation, by name; key null is the lounge.
+  Future<Map<String?, String>> lights() async => {
+        for (final MapEntry(:key, :value) in (await _read)().entries)
+          if (key.startsWith(_lightPrefix) && value is String)
+            (key == '${_lightPrefix}lounge'
+                ? null
+                : key.substring(_lightPrefix.length)): value,
+      };
+
+  Future<void> saveLight(String? channelId, String name) =>
+      _write({'$_lightPrefix${_conversationKey(channelId)}': name}, const []);
+
   /// Conversations with anything cached, including ones no longer listed.
   Future<Set<String>> cachedGroups() async => {
         for (final key in (await _read)().keys)
@@ -126,13 +159,14 @@ class AccountStore {
             key.split(':')[1],
       }..remove('lounge');
 
-  /// Deletes a group's messages, thumbnails and cursor. The unsent draft stays until
-  /// [saveDraft] clears it.
+  /// Deletes a group's messages, thumbnails, cursor and light. The unsent draft
+  /// stays until [saveDraft] clears it.
   Future<void> dropGroup(String channelId) async {
     await thumbnails.dropGroup(channelId);
     final prefix = _messagePrefix(channelId);
     await _write({}, [
       _cursorKey(channelId),
+      '$_lightPrefix${_conversationKey(channelId)}',
       ...(await _read)().keys.where((k) => k.startsWith(prefix)),
     ]);
   }

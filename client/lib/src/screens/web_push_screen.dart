@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:meowgram_client/src/push/web_push_controller.dart';
+import 'package:meowgram_client/src/widgets/glass.dart';
+import 'package:meowgram_client/src/widgets/scrolling.dart';
 
 /// Turns notifications on for this browser or Home Screen app.
 class WebPushScreen extends StatelessWidget {
@@ -18,8 +20,8 @@ class WebPushScreen extends StatelessWidget {
     final text = theme.textTheme;
     final muted =
         text.bodyMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Alerts')),
+    return LitPage(
+      title: 'Alerts',
       body: SafeArea(
         bottom: false,
         child: Center(
@@ -32,7 +34,7 @@ class WebPushScreen extends StatelessWidget {
                   20,
                   24,
                   20,
-                  32 + MediaQuery.paddingOf(context).bottom,
+                  bottomPadding(context, minimum: 32),
                 ),
                 children: [
                   Text(

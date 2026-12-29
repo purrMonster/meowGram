@@ -6,15 +6,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:meowgram_client/src/models/conversation.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/storage/account_store.dart';
+import 'package:meowgram_client/src/widgets/message_bubble.dart';
 import 'package:meowgram_client/src/widgets/sidebar.dart';
 
 import 'support/chat_app.dart';
 import 'support/fake_meowgram.dart';
 
+/// What [text] says in the open chat, not in the list beside it.
+Finder said(String text) => find.descendant(
+      of: find.byType(MessageBubble),
+      matching: find.text(text),
+    );
+
 Finder tile(String title) => find.widgetWithText(ConversationTile, title);
 
 Future<void> openSettings(WidgetTester tester) async {
-  await tester.tap(find.byIcon(Icons.info_outline_rounded));
+  await tester.tap(find.byTooltip('Members and settings'));
   await tester.pumpAndSettle();
 }
 
@@ -32,7 +39,7 @@ void main() {
           members: members,
           memberCount: count ?? members.length,
         ).title(me.id);
-    expect(const Conversation().title(me.id), 'general-lounge');
+    expect(const Conversation().title(me.id), 'The lounge');
     expect(title([me, felix], name: 'Trip'), 'Trip');
     expect(title([me, felix]), 'felix');
     expect(title([me, kettle]), 'kettle · Bot');
@@ -51,7 +58,11 @@ void main() {
       tester
           .widgetList<ConversationTile>(find.byType(ConversationTile))
           .map((t) => t.conversation.title(me.id)),
-      ['general-lounge', 'Newer', 'Older'],
+      ['Newer', 'Older'],
+    );
+    expect(
+      tester.getTopLeft(find.byType(LoungeCard)).dy,
+      lessThan(tester.getTopLeft(tile('Newer')).dy),
     );
     await app.close(tester);
   });
@@ -65,19 +76,19 @@ void main() {
         message(2, channel: groupA, text: 'in the group'),
       ]);
     await app.pump(tester);
-    expect(find.text('in the lounge'), findsOneWidget);
+    expect(said('in the lounge'), findsOneWidget);
     final lounge = app.socket;
 
     await tester.tap(tile('Trip'));
     await tester.pumpAndSettle();
-    expect(find.text('in the group'), findsOneWidget);
-    expect(find.text('in the lounge'), findsNothing);
+    expect(said('in the group'), findsOneWidget);
+    expect(said('in the lounge'), findsNothing);
     expect(app.socket.channelId, groupA);
     expect(lounge.isDisposed, isTrue);
 
     await tester.enterText(find.byType(TextField), 'hello group');
     await tester.pump();
-    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.tap(find.byTooltip('Send message'));
     await tester.pumpAndSettle();
     expect(app.socket.sent, ['hello group']);
     expect(lounge.sent, isEmpty);
@@ -104,7 +115,7 @@ void main() {
     await tester.pumpAndSettle();
     gate.complete();
     await tester.pumpAndSettle();
-    expect(find.text('only for Trip'), findsNothing);
+    expect(said('only for Trip'), findsNothing);
     await app.close(tester);
   });
 
@@ -115,8 +126,8 @@ void main() {
       ..emit(message(1, channel: groupA, text: 'stray'))
       ..emit(message(2, text: 'fine'));
     await tester.pumpAndSettle();
-    expect(find.text('stray'), findsNothing);
-    expect(find.text('fine'), findsOneWidget);
+    expect(said('stray'), findsNothing);
+    expect(said('fine'), findsOneWidget);
     await app.close(tester);
   });
 
@@ -186,7 +197,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.conversations.selected.title(me.id), 'felix');
 
-    await tester.tap(find.text('Add'));
+    await tester.tap(find.text('Add someone'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'e');
     await tester.pumpAndSettle(const Duration(milliseconds: 400));
@@ -254,7 +265,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('for the lounge'), findsNothing);
     await tester.enterText(find.byType(TextField), 'for the trip');
-    await tester.tap(tile('# general-lounge'));
+    await tester.tap(find.byType(LoungeCard));
     await tester.pumpAndSettle();
     expect(find.text('for the lounge'), findsOneWidget);
     expect(find.text('for the trip'), findsNothing);
@@ -280,7 +291,7 @@ void main() {
     expect(find.text('You’re no longer in this group'), findsOneWidget);
     expect(find.text('secret plan'), findsNothing);
     expect(find.text('my unsent words'), findsOneWidget);
-    expect(find.byIcon(Icons.send_rounded), findsNothing);
+    expect(find.byIcon(Icons.arrow_upward_rounded), findsNothing);
     expect(tile('Trip'), findsNothing);
     expect(await app.store.cachedGroups(), isEmpty);
     expect(app.socket, same(group), reason: 'no fallback to the lounge');
@@ -340,10 +351,10 @@ void main() {
     expect(find.textContaining('badges may be old'), findsOneWidget);
     await tester.tap(tile('Trip'));
     await tester.pumpAndSettle();
-    expect(find.text('cached'), findsOneWidget);
+    expect(said('cached'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'later');
     await tester.pump();
-    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
     await tester.pump();
     expect(app.socket.sent, isEmpty);
     expect(find.text('later'), findsOneWidget);
@@ -358,9 +369,9 @@ void main() {
       ..hasGroups = false
       ..messages.add(message(1, text: 'hello lounge'));
     await app.pump(tester);
-    expect(find.text('hello lounge'), findsOneWidget);
+    expect(said('hello lounge'), findsOneWidget);
     expect(find.byTooltip('New chat'), findsNothing);
-    expect(find.byIcon(Icons.info_outline_rounded), findsNothing);
+    expect(find.byTooltip('Members and settings'), findsNothing);
     await app.close(tester);
   });
 
@@ -370,13 +381,11 @@ void main() {
       ..addGroup(groupA, name: 'A rather long group name for a small phone')
       ..messages.addAll([for (var n = 1; n < 40; n++) message(n, channel: groupA)]);
     await app.pump(tester, size: const Size(320, 568));
-    await tester.tap(find.byIcon(Icons.menu_rounded));
-    await tester.pumpAndSettle();
     await tester.tap(find.byType(ConversationTile).last);
     await tester.pumpAndSettle();
     tester.view.viewInsets = const FakeViewPadding(bottom: 260);
     await tester.pumpAndSettle();
-    expect(find.text('message 39'), findsOneWidget);
+    expect(said('message 39'), findsOneWidget);
     expect(tester.getBottomLeft(find.byType(TextField)).dy,
         lessThanOrEqualTo(568 - 260));
     await app.close(tester);

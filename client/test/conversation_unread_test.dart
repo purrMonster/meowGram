@@ -65,12 +65,22 @@ void main() {
     app.server.addGroup(groupA, name: 'Trip', unread: 2);
     await tester.pump(const Duration(seconds: 31));
     await tester.pumpAndSettle();
-    expect(find.descendant(of: find.byType(Badge), matching: find.text('2')),
-        findsOneWidget);
+    expect(badge('Trip', '2'), findsOneWidget);
+
+    // In another chat, the button back to the list counts them.
+    await tester.tap(find.byType(LoungeCard));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byTooltip('Back to chats'),
+        matching: find.text('2'),
+      ),
+      findsOneWidget,
+    );
     await app.close(tester);
   });
 
-  testWidgets('muted: marked in the list, still counted, not on the menu',
+  testWidgets('muted: marked in the list, still counted, not on the back button',
       (tester) async {
     final app = await ChatApp.create();
     app.server.addGroup(groupA, name: 'Trip', unread: 5, muted: true);
@@ -107,7 +117,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.server.read[null], message(80)['id']);
 
-    await tester.drag(find.byType(ListView).last, const Offset(0, -900));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -900));
     await tester.pumpAndSettle();
     expect(app.server.read[null], message(81)['id']);
     await app.close(tester);

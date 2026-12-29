@@ -207,66 +207,42 @@ void main() {
     });
   });
 
-  group('4. Sidebar Presence UI Tests', () {
-    testWidgets('Renders real connected presence members without mock cats', (tester) async {
+  group('4. Who is in the lounge', () {
+    Future<void> show(WidgetTester tester, List<UserPresence>? users) async {
       tester.view.physicalSize = const Size(1200, 1200);
       tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      final authController = AuthController();
-
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: Sidebar(
-              authController: authController,
-              isPresenceLoading: false,
-              activeUsers: const [
-                UserPresence(username: 'WhiskersReal', sub: 'sub-1', isOnline: true),
-                UserPresence(username: 'ShadowReal', sub: 'sub-2', isOnline: true),
-              ],
-            ),
+            body: Sidebar(authController: AuthController(), activeUsers: users),
           ),
         ),
       );
-
       await tester.pumpAndSettle();
+    }
 
-      // Ensure mock users are completely absent
-      expect(find.text('Mittens'), findsNothing);
-      expect(find.text('Felix'), findsNothing);
-      expect(find.text('Garfield'), findsNothing);
-      expect(find.text('Luna'), findsNothing);
+    const whiskers =
+        UserPresence(username: 'WhiskersReal', sub: 'sub-1', isOnline: true);
+    const shadow =
+        UserPresence(username: 'ShadowReal', sub: 'sub-2', isOnline: true);
 
-      // Verify real connected users are rendered
-      expect(find.text('WhiskersReal'), findsOneWidget);
-      expect(find.text('ShadowReal'), findsOneWidget);
-      expect(find.text('2 online'), findsOneWidget);
+    testWidgets('counts the cats who are connected', (tester) async {
+      await show(tester, const [
+        whiskers,
+        shadow,
+        UserPresence(username: 'Asleep', sub: 'sub-3', isOnline: false),
+      ]);
+      expect(find.text('2 cats here now'), findsOneWidget);
+      await show(tester, const [whiskers]);
+      expect(find.text('1 cat here now'), findsOneWidget);
     });
 
-    testWidgets('Renders empty state when no users are online', (tester) async {
-      tester.view.physicalSize = const Size(1200, 900);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-
-      final authController = AuthController();
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Sidebar(
-              authController: authController,
-              isPresenceLoading: false,
-              activeUsers: const [],
-            ),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-
-      expect(find.text('No other cats online yet'), findsOneWidget);
-      expect(find.text('0 online'), findsOneWidget);
+    testWidgets('claims nothing when it does not know', (tester) async {
+      await show(tester, const []);
+      expect(find.textContaining('here now'), findsNothing);
+      await show(tester, null);
+      expect(find.textContaining('here now'), findsNothing);
     });
   });
 }

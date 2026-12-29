@@ -5,11 +5,18 @@ import 'package:meowgram_client/src/bloc/chat_bloc.dart';
 import 'package:meowgram_client/src/models/conversation.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/theme/app_theme.dart';
-import 'package:meowgram_client/src/widgets/meowgram_logo.dart';
+import 'package:meowgram_client/src/theme/cats.dart';
+import 'package:meowgram_client/src/util/dates.dart';
+import 'package:meowgram_client/src/widgets/cat.dart';
+import 'package:meowgram_client/src/widgets/glass.dart';
+import 'package:meowgram_client/src/widgets/scrolling.dart';
 
-/// Every conversation, who is connected to the open one, and the account. A
-/// column beside the chat on wide screens, a drawer on phones.
+/// Every conversation with its last message: the lounge as a card, then the
+/// others. A glass column beside the chat on wide screens, and the first screen
+/// on phones ([isPage]).
 class Sidebar extends StatelessWidget {
+  static const double width = 360;
+
   final AuthController authController;
   final List<Conversation> conversations;
   final String? selectedChannel;
@@ -24,8 +31,13 @@ class Sidebar extends StatelessWidget {
   /// The list and badges are from before the connection was lost.
   final bool isStale;
   final VoidCallback? onLogoutPressed;
+
+  /// Who is in the lounge. Taken from the [ChatBloc] while it is on the lounge.
   final List<UserPresence>? activeUsers;
-  final bool? isPresenceLoading;
+
+  /// The newest message of a conversation.
+  final ChatMessage? Function(String? channelId)? latest;
+  final bool isPage;
 
   const Sidebar({
     super.key,
@@ -38,155 +50,217 @@ class Sidebar extends StatelessWidget {
     this.isStale = false,
     this.onLogoutPressed,
     this.activeUsers,
-    this.isPresenceLoading,
+    this.latest,
+    this.isPage = false,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final note =
-        theme.textTheme.bodySmall!.copyWith(color: colors.onSurfaceVariant);
-    final sub = authController.userProfile?.sub ?? '';
+  String get _username => authController.userProfile?.username ?? 'Whiskers';
+  String get _sub => authController.userProfile?.sub ?? '';
+  Principal get _me => Principal(kind: 'human', id: _sub, label: _username);
 
-    // Take the roster from the ChatBloc if there is one.
-    ChatState? chatState;
+  void _signOut() => (onLogoutPressed ?? authController.logout)();
+
+  /// Null when it isn't known, because another conversation is connected.
+  List<UserPresence>? _here(BuildContext context) {
+    if (activeUsers != null) return activeUsers;
+    if (selectedChannel != null) return null;
     try {
-      chatState = context.watch<ChatBloc>().state;
-    } catch (_) {}
-    final people =
-        activeUsers ?? chatState?.activeUsers ?? const <UserPresence>[];
-    final isLoading =
-        isPresenceLoading ?? chatState?.isPresenceLoading ?? false;
-    final online = people.where((u) => u.isOnline).length;
+      final state = context.watch<ChatBloc>().state;
+      return state.isConnected && !state.isPresenceLoading
+          ? state.activeUsers
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
-    return Container(
-      width: 320,
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        border: Border(right: BorderSide(color: colors.outlineVariant)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _header(context),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              children: [
-                _SectionTitle(
-                  'Chats',
-                  trailing: onNewChat == null
-                      ? null
-                      : IconButton(
-                          icon: const Icon(Icons.add_rounded),
-                          tooltip: 'New chat',
-                          color: colors.primary,
-                          onPressed: onNewChat,
-                        ),
-                ),
-                if (isStale)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                    child: Text('Offline. These badges may be old.', style: note),
-                  ),
-                for (final conversation in conversations)
-                  ConversationTile(
-                    conversation: conversation,
-                    mySub: sub,
-                    isSelected: conversation.channelId == selectedChannel,
-                    onTap: () => onSelected?.call(conversation.channelId),
-                  ),
-                const SizedBox(height: 16),
-                _SectionTitle(
-                  selectedChannel == null
-                      ? 'In the lounge'
-                      : 'In this group now',
-                  trailing: Padding(
-                    padding: const EdgeInsets.only(right: 12),
-                    child: Text(
-                      '$online online',
-                      style: note.copyWith(fontFeatures: AppTheme.tabular),
-                    ),
-                  ),
-                ),
-                if (people.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                    child: Text(
-                      isLoading ? 'Connecting…' : 'No other cats online yet',
-                      style: note,
-                    ),
-                  )
-                else
-                  for (final user in people)
-                    _PersonRow(user: user, isMe: user.sub == sub),
-              ],
+  @override
+  Widget build(BuildContext context) =>
+      isPage ? _page(context) : _panel(context);
+
+  Widget _page(BuildContext context) {
+    final inset = MediaQuery.viewPaddingOf(context);
+    return AmbientLight(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
+          children: [
+            _list(
+              context,
+              EdgeInsets.only(
+                top: inset.top,
+                // The last row can be scrolled clear of the button.
+                bottom: bottomPadding(context) + 80,
+              ),
             ),
-          ),
-          _account(context),
-        ],
+            const TopFade(),
+          ],
+        ),
+        floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
+        floatingActionButton: onNewChat == null
+            ? null
+            : GlassPanel(
+                radius: 32,
+                child: Tooltip(
+                  message: 'New chat',
+                  child: InkWell(
+                    onTap: onNewChat,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 22, 16),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.add_rounded,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'New chat',
+                              style: Theme.of(context).textTheme.labelLarge,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
       ),
     );
   }
 
-  Widget _header(BuildContext context) {
-    final chat = ChatColors.of(context);
-    final theme = Theme.of(context);
-    return Container(
-      color: chat.header,
-      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+  Widget _panel(BuildContext context) {
+    return SafeArea(
+      minimum: const EdgeInsets.all(14),
+      right: false,
       child: SizedBox(
-        height: theme.appBarTheme.toolbarHeight ?? kToolbarHeight,
-        child: Row(
-          children: [
-            const SizedBox(width: 16),
-            const MeowGramLogo(size: 36),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                'meowGram',
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleLarge!
-                    .copyWith(color: chat.onHeader),
+        width: width,
+        child: GlassPanel(
+          radius: 28,
+          child: Column(
+            children: [
+              Expanded(
+                // The chat beside it scrolls on its own.
+                child: _OwnScroll(
+                  child: _list(
+                    context,
+                    const EdgeInsets.fromLTRB(8, 12, 8, 12),
+                  ),
+                ),
+              ),
+              Divider(color: ChatColors.of(context).line),
+              _account(context),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _list(BuildContext context, EdgeInsets padding) {
+    final theme = Theme.of(context);
+    final groups = conversations.where((c) => !c.isLounge).toList();
+    final lounge = conversations.where((c) => c.isLounge).firstOrNull ??
+        const Conversation();
+    final last = latest?.call(null);
+    final here = _here(context);
+    return PageScrollbar(
+      child: ListView(
+        primary: true,
+        padding: padding,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(isPage ? 16 : 12, 4, 8, 0),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        'Chats',
+                        style: isPage
+                            ? theme.textTheme.headlineLarge
+                            : theme.textTheme.headlineMedium,
+                      ),
+                    ),
+                  ),
+                  if (isPage)
+                    IconButton(
+                      tooltip: 'Your account',
+                      onPressed: () => _openAccount(context),
+                      icon: CatOf(_me, size: 40),
+                      padding: const EdgeInsets.all(4),
+                    )
+                  else if (onNewChat != null)
+                    IconButton(
+                      icon: const Icon(Icons.add_rounded),
+                      tooltip: 'New chat',
+                      color: theme.colorScheme.primary,
+                      onPressed: onNewChat,
+                    ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+          if (isStale)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: isPage ? 16 : 12),
+              child: Text(
+                'Offline. These badges may be old.',
+                style: theme.textTheme.bodySmall!
+                    .copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              isPage ? 16 : 4,
+              30,
+              isPage ? 16 : 4,
+              10,
+            ),
+            child: LoungeCard(
+              conversation: lounge,
+              latest: last,
+              me: _me,
+              here: here,
+              isSelected: !isPage && selectedChannel == null,
+              onTap: () => onSelected?.call(null),
+            ),
+          ),
+          for (final (i, conversation) in groups.indexed)
+            ConversationTile(
+              key: ValueKey(conversation.channelId),
+              conversation: conversation,
+              mySub: _sub,
+              latest: latest?.call(conversation.channelId),
+              isSelected:
+                  !isPage && conversation.channelId == selectedChannel,
+              hasLine: isPage && i < groups.length - 1,
+              inset: isPage ? 16 : 8,
+              onTap: () => onSelected?.call(conversation.channelId),
+            ),
+        ],
       ),
     );
   }
 
   Widget _account(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final username = authController.userProfile?.username ?? 'Whiskers';
-    return Container(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        8,
-        4,
-        8 + MediaQuery.paddingOf(context).bottom,
-      ),
-      decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: colors.outlineVariant)),
-      ),
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 18,
-            backgroundColor: colors.primary,
-            child: Text(
-              username.isEmpty ? '?' : username.characters.first.toUpperCase(),
-              style: theme.textTheme.titleSmall!
-                  .copyWith(color: colors.onPrimary),
-            ),
-          ),
+          CatOf(_me, size: 38),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
-              '@$username',
-              style: theme.textTheme.titleSmall,
+              _username,
+              style: theme.textTheme.labelLarge,
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -194,48 +268,66 @@ class Sidebar extends StatelessWidget {
             IconButton(
               icon: const Icon(Icons.notifications_outlined),
               tooltip: 'Set up alerts',
-              color: colors.onSurfaceVariant,
+              color: muted,
               onPressed: onAlerts,
             ),
           IconButton(
             icon: const Icon(Icons.logout_rounded),
             tooltip: 'Sign out',
-            color: colors.onSurfaceVariant,
-            onPressed: onLogoutPressed ?? () => authController.logout(),
+            color: muted,
+            onPressed: _signOut,
           ),
         ],
       ),
     );
   }
-}
 
-class _SectionTitle extends StatelessWidget {
-  final String text;
-  final Widget? trailing;
-
-  const _SectionTitle(this.text, {this.trailing});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(left: 20, right: 8),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Row(
+  /// The person's own cat opens this on phones.
+  Future<void> _openAccount(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final coat = CatCoats.of(context, _me);
+    return showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      showDragHandle: true,
+      builder: (context) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, bottomPadding(context)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  text,
-                  style: theme.textTheme.titleSmall!
-                      .copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+            Center(child: CatFace(coat, size: 84)),
+            const SizedBox(height: 8),
+            Text(
+              _username,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.headlineMedium,
             ),
-            if (trailing != null) trailing!,
+            const SizedBox(height: 20),
+            GroupedCard(
+              children: [
+                if (onAlerts != null)
+                  ListTile(
+                    leading: const Icon(Icons.notifications_outlined),
+                    title: const Text('Set up alerts'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      onAlerts!();
+                    },
+                  ),
+                ListTile(
+                  leading: Icon(Icons.logout_rounded, color: colors.error),
+                  title: Text(
+                    'Sign out',
+                    style: TextStyle(color: colors.error),
+                  ),
+                  onTap: () {
+                    Navigator.of(context).pop();
+                    _signOut();
+                  },
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -243,65 +335,241 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
-class _PersonRow extends StatelessWidget {
-  final UserPresence user;
-  final bool isMe;
+/// Gives the list in the column a scroll position of its own.
+class _OwnScroll extends StatefulWidget {
+  final Widget child;
 
-  const _PersonRow({required this.user, required this.isMe});
+  const _OwnScroll({required this.child});
+
+  @override
+  State<_OwnScroll> createState() => _OwnScrollState();
+}
+
+class _OwnScrollState extends State<_OwnScroll> {
+  final ScrollController _controller = ScrollController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      PrimaryScrollController(controller: _controller, child: widget.child);
+}
+
+/// "felix: See you at 9", "You: Photo", or null without a message.
+String? _preview(ChatMessage? message, String mySub, {required bool named}) {
+  if (message == null) return null;
+  final media = message.media;
+  final words = media == null
+      ? message.textContent.replaceAll(RegExp(r'\s+'), ' ').trim()
+      : media.caption.isNotEmpty
+          ? media.caption
+          : media.isVideo
+              ? 'Video'
+              : 'Photo';
+  if (message.isFromSelf(mySub)) return 'You: $words';
+  final name = message.username ?? '';
+  return named && name.isNotEmpty ? '$name: $words' : words;
+}
+
+/// The mark for alerts turned off, and how many messages are unread.
+class _Marks extends StatelessWidget {
+  final Conversation conversation;
+  final Color color;
+  final Color onColor;
+  final Color quiet;
+
+  const _Marks(
+    this.conversation, {
+    required this.color,
+    required this.onColor,
+    required this.quiet,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final name = user.username;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
-      child: Row(
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              CircleAvatar(
-                radius: 16,
-                backgroundColor: colors.surfaceContainerHighest,
-                child: Text(
-                  name.isEmpty ? '?' : name.characters.first.toUpperCase(),
-                  style: theme.textTheme.labelMedium!
-                      .copyWith(fontWeight: FontWeight.w600),
-                ),
-              ),
-              Positioned(
-                bottom: -1,
-                right: -1,
-                child: Container(
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
-                    color: user.isOnline
-                        ? ChatColors.of(context).online
-                        : colors.outline,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: colors.surfaceContainerLow,
-                      width: 2,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+    final unread = conversation.unreadCount;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (conversation.muted)
+          Icon(
+            Icons.notifications_off_outlined,
+            size: 20,
+            color: quiet,
+            semanticLabel: 'Muted',
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              name,
-              style: theme.textTheme.bodyMedium,
-              overflow: TextOverflow.ellipsis,
+        if (unread > 0) ...[
+          const SizedBox(width: 8),
+          Badge(
+            largeSize: 24,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            label: Text(
+              unread > 99 ? '99+' : '$unread',
+              semanticsLabel: '$unread unread',
+            ),
+            // A muted conversation still counts, but quietly.
+            backgroundColor: conversation.muted ? quiet : color,
+            textColor: conversation.muted
+                ? Theme.of(context).colorScheme.surface
+                : onColor,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The lounge, where everyone is: a card with ears, and the cats who are there
+/// looking out of it.
+class LoungeCard extends StatelessWidget {
+  final Conversation conversation;
+  final ChatMessage? latest;
+  final Principal me;
+
+  /// Null when it isn't known.
+  final List<UserPresence>? here;
+  final bool isSelected;
+  final VoidCallback? onTap;
+
+  const LoungeCard({
+    super.key,
+    required this.conversation,
+    required this.me,
+    this.latest,
+    this.here,
+    this.isSelected = false,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final chat = ChatColors.of(context);
+    final online = here?.where((u) => u.isOnline).toList();
+    final who = switch (online?.length) {
+      null || 0 => null,
+      1 when online!.single.sub == me.id => 'Only you here now',
+      1 => '1 cat here now',
+      final count => '$count cats here now',
+    };
+    final sender = latest?.senderId;
+    final peeking = online != null && online.isNotEmpty
+        ? [
+            for (final user in [
+              ...online.where((u) => u.sub != me.id),
+              ...online.where((u) => u.sub == me.id),
+            ])
+              Principal(kind: 'human', id: user.sub, label: user.username),
+          ]
+        : [
+            if (sender != null && !latest!.isFromSelf(me.id))
+              Principal(
+                kind: latest!.senderKind,
+                id: sender,
+                label: latest!.username ?? '',
+              ),
+            me,
+          ];
+    const corner = Radius.circular(26);
+    const shape = BorderRadius.only(
+      topLeft: corner,
+      topRight: corner,
+      bottomRight: corner,
+      bottomLeft: Radius.circular(8),
+    );
+    final small = text.bodySmall!.copyWith(color: chat.onLoungeMuted);
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(
+            top: -28,
+            left: 24,
+            child: CatEars(
+              color: chat.lounge,
+              inner: chat.innerEar,
+              width: 98,
             ),
           ),
-          Text(
-            isMe ? 'You' : (user.isOnline ? 'Online' : 'Away'),
-            style: theme.textTheme.bodySmall!
-                .copyWith(color: colors.onSurfaceVariant),
+          Material(
+            color: chat.lounge,
+            borderRadius: shape,
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Stack(
+                children: [
+                  for (final (i, cat) in peeking.take(2).indexed)
+                    Positioned(
+                      right: i == 0 && peeking.length > 1 ? 82 : 16,
+                      bottom: i == 0 ? -10 : -16,
+                      child: CatOf(cat, size: 60),
+                    ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 120),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 16, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  Conversation.loungeTitle,
+                                  style: text.titleLarge!
+                                      .copyWith(color: chat.onLounge),
+                                ),
+                              ),
+                              _Marks(
+                                conversation,
+                                color: chat.onLounge,
+                                onColor: chat.lounge,
+                                quiet: chat.onLoungeMuted,
+                              ),
+                            ],
+                          ),
+                          Text(
+                            _preview(latest, me.id, named: true) ??
+                                'Everyone on this server',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodyMedium!
+                                .copyWith(color: chat.onLoungeMuted),
+                          ),
+                          if (who != null)
+                            Padding(
+                              // Beside the cats, not under them.
+                              padding: const EdgeInsets.only(top: 8, right: 136),
+                              child: Text(who, style: small),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (isSelected)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: shape,
+                            border: Border.all(
+                              color: chat.onLounge.withValues(alpha: 0.6),
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
@@ -309,98 +577,149 @@ class _PersonRow extends StatelessWidget {
   }
 }
 
-/// One conversation in the list: name, mute state and unread count.
+/// One conversation in the list: its cats, name, last message, time, mute state
+/// and unread count.
 class ConversationTile extends StatelessWidget {
   final Conversation conversation;
   final String? mySub;
+  final ChatMessage? latest;
   final bool isSelected;
+
+  /// Whether a line separates it from the next one.
+  final bool hasLine;
+
+  /// Space at the sides.
+  final double inset;
   final VoidCallback? onTap;
 
   const ConversationTile({
     super.key,
     required this.conversation,
     this.mySub,
+    this.latest,
     this.isSelected = false,
+    this.hasLine = false,
+    this.inset = 16,
     this.onTap,
   });
-
-  IconData get _icon {
-    if (conversation.isLounge) return Icons.pets_rounded;
-    if (conversation.memberCount > 2) return Icons.group_rounded;
-    final withBot = conversation.members.any((m) => m.isBot);
-    return withBot ? Icons.smart_toy_outlined : Icons.person_rounded;
-  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final text = theme.textTheme;
     final colors = theme.colorScheme;
+    final chat = ChatColors.of(context);
     final title = conversation.title(mySub);
-    final unread = conversation.unreadCount;
+    final isNew = conversation.unreadCount > 0;
+    final isPrivate = conversation.memberCount <= 2;
+    final quiet = colors.onSurfaceVariant;
+    final time = latest?.createdAt ?? conversation.lastActivityAt;
+    // "Bot" belongs to the name, but is not part of it.
+    const mark = ' · Bot';
+    final isBot = title.endsWith(mark);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+    return Semantics(
+      button: true,
+      selected: isSelected,
       child: Material(
-        color: Colors.transparent,
-        child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-          selected: isSelected,
-          selectedTileColor: colors.primaryContainer,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(Corners.control),
-          ),
-          leading: CircleAvatar(
-            radius: 18,
-            backgroundColor:
-                isSelected ? colors.primary : colors.surfaceContainerHighest,
-            foregroundColor:
-                isSelected ? colors.onPrimary : colors.onSurfaceVariant,
-            child: Icon(_icon, size: 20),
-          ),
-          title: Text(
-            conversation.isLounge ? '# $title' : title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyLarge!.copyWith(
-              fontWeight: isSelected || unread > 0
-                  ? FontWeight.w600
-                  : FontWeight.w500,
-              color: isSelected ? colors.onPrimaryContainer : null,
+        color: isSelected ? chat.card : Colors.transparent,
+        borderRadius: BorderRadius.circular(isSelected ? Corners.panel : 0),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.only(left: inset),
+            child: Row(
+              children: [
+                ConversationCats(conversation, mySub: mySub),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 76),
+                    padding: EdgeInsets.fromLTRB(0, 10, inset, 10),
+                    decoration: BoxDecoration(
+                      border: hasLine
+                          ? Border(bottom: BorderSide(color: chat.line))
+                          : null,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Expanded(
+                              child: Text.rich(
+                                TextSpan(
+                                  text: isBot
+                                      ? title.substring(
+                                          0,
+                                          title.length - mark.length,
+                                        )
+                                      : title,
+                                  children: [
+                                    if (isBot)
+                                      TextSpan(
+                                        text: mark,
+                                        style: text.labelMedium!
+                                            .copyWith(color: quiet),
+                                      ),
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.bodyLarge!
+                                    .copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                            if (time != null) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                time.shortLabel,
+                                style: text.bodySmall!.copyWith(color: quiet),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _preview(
+                                      latest,
+                                      mySub ?? '',
+                                      named: !isPrivate,
+                                    ) ??
+                                    (isPrivate
+                                        ? 'Private chat'
+                                        : '${conversation.memberCount} members'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: text.bodyMedium!.copyWith(
+                                  color: isNew ? null : quiet,
+                                  fontWeight: isNew ? FontWeight.w600 : null,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _Marks(
+                              conversation,
+                              color: colors.primary,
+                              onColor: colors.onPrimary,
+                              quiet: quiet,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          trailing: conversation.muted || unread > 0
-              ? Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (conversation.muted)
-                      Icon(
-                        Icons.notifications_off_outlined,
-                        size: 18,
-                        color: colors.onSurfaceVariant,
-                        semanticLabel: 'Muted',
-                      ),
-                    if (unread > 0) ...[
-                      const SizedBox(width: 8),
-                      // A muted conversation still counts, but quietly.
-                      Badge(
-                        largeSize: 20,
-                        padding: const EdgeInsets.symmetric(horizontal: 7),
-                        label: Text(
-                          unread > 99 ? '99+' : '$unread',
-                          semanticsLabel: '$unread unread',
-                        ),
-                        backgroundColor: conversation.muted
-                            ? colors.onSurfaceVariant
-                            : colors.primary,
-                        textColor: conversation.muted
-                            ? colors.surface
-                            : colors.onPrimary,
-                      ),
-                    ],
-                  ],
-                )
-              : null,
-          onTap: onTap,
         ),
       ),
     );

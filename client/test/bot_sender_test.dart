@@ -41,8 +41,8 @@ void main() {
         ),
       ),
     );
-    expect(find.text('@Backup · Bot'), findsOneWidget);
-    expect(find.text('You'), findsNothing);
+    expect(find.text('Backup · Bot · ${bot.formattedTime}'), findsOneWidget);
+    expect(find.textContaining('You'), findsNothing);
     final align = tester.widget<Align>(
       find
           .ancestor(of: find.text('Finished'), matching: find.byType(Align))

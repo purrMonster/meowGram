@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:meowgram_client/src/media/media_platform.dart';
 import 'package:meowgram_client/src/media/media_service.dart';
 import 'package:meowgram_client/src/theme/app_theme.dart';
+import 'package:meowgram_client/src/widgets/glass.dart';
 
 /// Replaced by tests.
 ImagePicker mediaPicker = ImagePicker();
@@ -99,13 +100,9 @@ class _AttachScreenState extends State<AttachScreen> {
   @override
   Widget build(BuildContext context) {
     final count = widget.files.length;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          'Share with ${widget.place}',
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
+    return LitPage(
+      title: 'Share with ${widget.place}',
+      isDialog: true,
       body: SafeArea(
         child: Column(
           children: [
