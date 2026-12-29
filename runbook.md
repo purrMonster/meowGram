@@ -1894,7 +1894,7 @@ that the public sentinel still matches, and that the client never sees it.
 
 **Not checked:** `flutter test` (no client change, the version line only); the fleet.
 
-**Where we stopped / next step:** the owner merges and tags `v3.2.1`; the fleet pin follows.
+**Where we stopped / next step:** never tagged as 3.2.1; it ships in 0.3.3 (§20).
 
 ## 19. The redesign: chats first, cats, coloured light (2026-12-29)
 
@@ -1930,4 +1930,45 @@ database. The web build was tried in Chromium against a fake server.
 **Not checked:** a real iPhone: the clock, the keyboard, and how smooth the blurred bars are on
 older ones.
 
-**Where we stopped / next step:** the owner reviews and merges, then picks the version number.
+**Where we stopped / next step:** merged as PR 85; it ships in 0.3.3 (§20).
+
+## 20. Versions restart at 0.3.3 (2026-12-29)
+
+**What:** the release after 3.2.0 is 0.3.3, not 3.2.1 (owner, 2026-12-29). It holds the redesign
+(§19), the refused-bot log cause (§18) and the iPhone tap fix (PR 84). No schema change since
+3.2.0 (still 12).
+
+**Old numbers in the new scheme** (`X.Y.Z` reads as `0.X.Y`). The old tags and images keep their names:
+
+| Released as | Build | Reads as | Note |
+|---|---|---|---|
+| 1.0.0 | 1 | 0.1.0 | never tagged |
+| 1.0.1 | 2 | 0.1.0 | never tagged; same new number as 1.0.0 |
+| 1.1.0 | 3 | 0.1.1 | |
+| 2.0.0 | 4 | 0.2.0 | |
+| 3.0.0 | 5 | 0.3.0 | |
+| 3.0.1 | 6 | 0.3.0 | same new number as 3.0.0; dependency updates only |
+| 3.1.0 | 7 | 0.3.1 | |
+| 3.2.0 | 8 | 0.3.2 | |
+| 3.2.1 | 9 | none | never tagged; its changes are in 0.3.3 |
+| 0.3.3 | 10 | 0.3.3 | first release under the new scheme |
+
+**Rules from here:**
+
+- The build number (after `+` in `pubspec.yaml`) keeps counting up. Android compares only that, so
+  0.3.3+10 installs over 3.2.0+8.
+- Don't delete or move the old tags. CI exports `v1.1.0` and `v2.0.0` for the rollback and old-client
+  tests, and one script checks the exact commit of `v2.0.0`.
+- Don't add new-number tags to old commits. The release workflow stops when the tag and `pubspec.yaml`
+  differ, so each one is a failed run and no image.
+- The database check uses the schema number, not the app version. Nothing in the server or the app
+  compares versions.
+- To Dependabot 3.2.0 is newer than 0.3.3. The fleet needs an ignore rule for `meowgram-server` and
+  `meowgram-web`, versions `>=1.0.0`, in the same change that pins 0.3.3. Otherwise it offers the
+  old image as an update.
+- 1.1.0, 2.0.0, 3.0.0, 3.0.1, 3.1.0 and 3.2.0 stay taken. Skip them if the scheme ever gets that far.
+
+**Not checked:** installing 0.3.3 over an older app on a real device.
+
+**Where we stopped / next step:** the owner merges and tags `v0.3.3`; the fleet pin and the
+Dependabot rule follow once the images exist.
