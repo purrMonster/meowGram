@@ -42,6 +42,39 @@
 </head>
 <body>
   <div id="splash"><img src="icons/Icon-192.png" alt="meowGram"></div>
+  <!--
+    Keep viewport-fit=cover once Flutter starts. Flutter 3.44 swaps the
+    viewport tag above for its own, which drops viewport-fit=cover. In the
+    iPhone Home Screen app the page is then laid out for one viewport and
+    switched to another under the black-translucent status bar, and taps land
+    below where the finger touches. It also zeroes env(safe-area-inset-*),
+    which lib/src/platform/device_insets_web.dart reads. The observer adds the
+    descriptor back before the browser lays the page out again. Flutter 3.50
+    keeps viewport-fit itself (flutter/flutter#84833); remove this script when
+    the client moves to it.
+  -->
+  <script id="keep-viewport-fit">
+    (function () {
+      var cover = /(^|,)\s*viewport-fit\s*=\s*cover\s*(,|$)/i;
+      var anyFit = /\s*,?\s*viewport-fit\s*=\s*[^,]*/ig;
+      function keepCover() {
+        var tags = document.head.querySelectorAll('meta[name="viewport"]');
+        for (var i = 0; i < tags.length; i++) {
+          var content = tags[i].getAttribute('content') || '';
+          if (cover.test(content)) continue;
+          content = content.replace(anyFit, '').replace(/^\s*,\s*/, '');
+          tags[i].setAttribute('content',
+            (content ? content + ', ' : '') + 'viewport-fit=cover');
+        }
+      }
+      new MutationObserver(keepCover).observe(document.head, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['content'],
+      });
+    })();
+  </script>
   <script>
     window.addEventListener("flutter-first-frame", function () {
       var splash = document.getElementById("splash");

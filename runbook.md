@@ -775,6 +775,15 @@ are the source of truth; every raster file is generated from them.
 The web shell (`client/web/index.html`) shows the PWA icon as a splash until
 Flutter fires `flutter-first-frame`.
 
+It also keeps `viewport-fit=cover` on the viewport tag (script
+`keep-viewport-fit`). Flutter 3.44 replaces the page's viewport tag at start-up
+with its own, which has no `viewport-fit`. In the iPhone Home Screen app that
+switched the layout away from the full screen under the black-translucent
+status bar, so taps landed below the finger, and it zeroed the
+`env(safe-area-inset-*)` values that `device_insets_web.dart` reads. Flutter
+3.50 keeps `viewport-fit` itself (flutter/flutter#84833): remove the script, and
+its test `web_viewport_fit_test.dart`, when the client moves to 3.50.
+
 To change the logo, edit the SVGs and then regenerate (Docker only):
 
 ```bash
