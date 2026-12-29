@@ -106,7 +106,14 @@ func (g Gate) Handler(next http.Handler) (http.Handler, error) {
 			if errors.Is(err, ErrForbidden) {
 				status, reason = 403, "group_required"
 			}
-			g.Logger.Info("bot authentication rejected", "reason", reason)
+			attrs := []any{"reason", reason}
+			if cause := Cause(err); cause != "" {
+				attrs = append(attrs, "cause", cause)
+				if hint := causeHints[cause]; hint != "" {
+					attrs = append(attrs, "hint", hint)
+				}
+			}
+			g.Logger.Info("bot authentication rejected", attrs...)
 			failure(w, status)
 			return
 		}
@@ -125,6 +132,14 @@ func (g Gate) Handler(next http.Handler) (http.Handler, error) {
 		// No human UserContextKey, OIDC subject or reusable token is created.
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, principal)))
 	}), nil
+}
+
+// Fixed operator hints, one per cause: what to look at first in LLDAP.
+var causeHints = map[string]string{
+	CauseUserNotVisible:   "no such bot under BOT_LDAP_BASE_DN, or the reader account is not in lldap_strict_readonly",
+	CausePasswordRejected: "LLDAP refused the bot's password",
+	CauseIdentityChanged:  "the bot account changed during the request; retry",
+	CauseReaderRejected:   "LLDAP refused the reader's password in BOT_LDAP_READER_PASSWORD_FILE",
 }
 
 func (g Gate) secure(r *http.Request) bool {
