@@ -111,7 +111,7 @@ login, so they have their own, narrower way in:
    gives back the first answer instead of a second message.
 
 **When a bot gets 401, 403 or 503**, meowGram's log line `bot authentication rejected` says why. From
-3.2.1 most rejections also have a `cause` (the bot itself still sees only the status):
+0.3.3 most rejections also have a `cause` (the bot itself still sees only the status):
 
 | `cause` | Status | What to look at in LLDAP |
 |---|---|---|

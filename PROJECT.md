@@ -1,7 +1,7 @@
 ---
 project: meowGram
 status: active
-status_reason: 3.2.1 (why a bot was refused, in the log) is prepared for tagging; the fleet pins 3.2.0
+status_reason: 0.3.3 (the redesign, and why a bot was refused) is prepared for tagging; the fleet pins 3.2.0
 resume_trigger: n/a
 last_activity: 2026-12-28
 last_reviewed: 2026-12-28
@@ -24,13 +24,13 @@ See the [overview](README.md) and [current design](runbook.md).
 | Area | State | Evidence |
 |---|---|---|
 | Code | v3 built: lounge and private groups, photos and videos through Immich, iPhone alerts through ntfy.sh, new look. 3.1 adds Web Push (web app and iPhone Home Screen app) and keeps web sign-ins for a year without windows fighting over the refresh | [release 3](docs/releases/release-3/README.md), [runbook §16](runbook.md) |
-| Release | v3.0.0 tagged on 2026-12-25 at `1f30125`; server and web images on GHCR. No GitHub Release page yet: the Apple job in run 51752257803 was cancelled because no Mac runner was free. 3.0.1 (version 3.0.1+6) is 3.0.0 plus PR 66's dependency updates: pgx 5.9.2, go-jose 4.1.6, gRPC 1.83.2, OpenTelemetry 1.47.0. No code, client or schema change (still schema 10). 3.1.0 (version 3.1.0+7) is PR 77: Web Push and the shared web token refresh; schema 11 (one new table), and `return_to_2.0.0.sql` still works from it. It is tagged and its images are on GHCR; run 52269414057 has no apps because the Apple job was cancelled. 3.2.0 (version 3.2.0+8) lets a bot [write to one person](docs/releases/release-3/bot-private-chats.md); schema 12 (one new table) | [v3.0.0](https://github.com/purrMonster/meowGram/tree/v3.0.0), [run](https://github.com/purrMonster/meowGram/actions/runs/51752257803), [PR 66](https://github.com/purrMonster/meowGram/pull/66), [PR 77](https://github.com/purrMonster/meowGram/pull/77) |
-| Deployment | The fleet's main pins 3.1.0. Fleet PR 227 adds the Web Push settings, off by default; fleet PR 222 gives the `meowgram` Authelia client its year-long refresh token. | [fleet PR 227](https://github.com/purrMonster/purrbrews-containers/pull/227), [fleet PR 222](https://github.com/purrMonster/purrbrews-containers/pull/222) |
+| Release | v3.0.0 tagged on 2026-12-25 at `1f30125`; server and web images on GHCR. No GitHub Release page yet: the Apple job in run 51752257803 was cancelled because no Mac runner was free. 3.0.1 (version 3.0.1+6) is 3.0.0 plus PR 66's dependency updates: pgx 5.9.2, go-jose 4.1.6, gRPC 1.83.2, OpenTelemetry 1.47.0. No code, client or schema change (still schema 10). 3.1.0 (version 3.1.0+7) is PR 77: Web Push and the shared web token refresh; schema 11 (one new table), and `return_to_2.0.0.sql` still works from it. It is tagged and its images are on GHCR; run 52269414057 has no apps because the Apple job was cancelled. 3.2.0 (version 3.2.0+8) lets a bot [write to one person](docs/releases/release-3/bot-private-chats.md); schema 12 (one new table). Next is 0.3.3 (version 0.3.3+10): the redesign, PRs 83 and 84, no schema change; [versions restart at 0.x](runbook.md) (§20) | [v3.0.0](https://github.com/purrMonster/meowGram/tree/v3.0.0), [run](https://github.com/purrMonster/meowGram/actions/runs/51752257803), [PR 66](https://github.com/purrMonster/meowGram/pull/66), [PR 77](https://github.com/purrMonster/meowGram/pull/77) |
+| Deployment | The fleet's main pins 3.2.0. Fleet PR 227 adds the Web Push settings, off by default; fleet PR 222 gives the `meowgram` Authelia client its year-long refresh token. | [fleet PR 227](https://github.com/purrMonster/purrbrews-containers/pull/227), [fleet PR 222](https://github.com/purrMonster/purrbrews-containers/pull/222) |
 | Tests / CI | All local suites pass for v3; CI runs on its pull request | [matrix](docs/releases/release-2.1/verification-matrix.md) |
 
 ## Open points
 
-- Owner: tag `v3.2.0` once its pull request is merged; a fleet pin PR follows when its images exist. tabbyTally's reminders wait for it.
+- Owner: tag `v0.3.3` once its pull request is merged. The fleet pin PR follows when its images exist, and must also tell Dependabot to ignore meowGram 1.0.0 and up ([runbook §20](runbook.md)).
 - Owner: turn Web Push on as the [rollout](docs/releases/release-3/rollout.md), section 5, says.
 - Web Push on a real iPhone (issue 75's done check) and the shared refresh in Safari have not been tried yet.
 - Owner: the Dart jose Dependabot alert stays open by choice (the app already uses 0.3.5+2).
@@ -56,6 +56,7 @@ must never be merged (it reuses migration number 000006).
 - 2026-10-23 · Fail-closed startup when DB schema is ahead of the binary · [ADR 001](docs/releases/release-2.1/adr-001-schema-compatibility.md)
 - 2026-12-24 · v3 is one release with groups, media, alerts and the new look · [release 3](docs/releases/release-3/README.md)
 - 2026-12-24 · Everyone uses iPhones; alerts go through the hosted ntfy.sh · [alerts contract](docs/releases/release-3/alerts-contract.md)
+- 2026-12-29 · Versions restart at 0.x, from 0.3.3 · [runbook §20](runbook.md)
 - 2026-12-28 · A bot may open a private chat with one person and is refused after they leave · [contract](docs/releases/release-3/bot-private-chats.md)
 
 ## How to resume
@@ -76,3 +77,4 @@ must never be merged (it reuses migration number 000006).
 - 2026-12-26 · 3.0.1 security release prepared by Claude
 - 2026-12-28 · 3.1.0 release prepared by Claude
 - 2026-12-28 · 3.2.0 (bots write to one person) prepared by Claude
+- 2026-12-29 · versions restart at 0.3.3, prepared by Claude
