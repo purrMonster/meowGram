@@ -31,7 +31,7 @@ meowGram is a cross-platform realtime cat-themed chat lounge organized as a mono
   - Dynamic `MessageBubble` styling distinguishing self messages (right-aligned, primary palette) from peer messages (left-aligned with `@username`) and system notices.
   - Automatic bottom scrolling triggered on inbound arrivals and outbound sends.
 - **Responsive Adaptations & Offline Local Caching (UST-1.4.1 & UST-1.4.2)**:
-  - Adaptive shell (`ResponsiveLayout`) switching between a persistent dual-pane layout for screens >= 800px (Desktop/Tablet) and a stacked navigation single-pane layout with modal drawer for screens < 800px (Mobile).
+  - Adaptive shell (`ResponsiveLayout`) switching between a persistent dual-pane layout for screens >= 800px (Desktop/Tablet) and, for screens < 800px (Mobile), the list of chats as the first screen with the chat opening over it (§19).
   - Hive NoSQL local storage (`hive_flutter`) enabling **Instant Offline Launch** (loading cached messages immediately on launch before live WebSocket connection).
   - Cache-to-Live Handoff: Seamless synchronization and deduplication between the offline Hive cache and live 50-message WebSocket bursts. **⚠ Correction**: the first frame is currently still blocked by auth refresh and Firebase setup in `main.dart` (§12, H6). ✅ **Fixed in 1.0.1**: only Hive and the stored session load before `runApp`; refresh, notifications, Firebase and background sync run afterwards.
 - **Catch-Up Synchronization Pipeline (UST-1.4.3)**:
@@ -60,7 +60,7 @@ meowGram is a cross-platform realtime cat-themed chat lounge organized as a mono
 | **Secure Token Persistence** | `flutter_secure_storage` (`TokenStorage`) | Persists tokens to iOS Keychain (`first_unlock`) and Android KeyStore immediately upon PKCE exchange. Restores session on app startup and foregrounding (`WidgetsBindingObserver`). |
 | **Username Claim Resolution** | Token Claim Hierarchy | Resolves user display name from `preferred_username` -> `name` -> `email prefix` -> `sub` UUID fallback, preventing raw Authelia UUIDs in the UI. |
 | **Chat Timeline State** | `flutter_bloc` (`ChatBloc`) | Unidirectional data flow cleanly separating WebSocket stream listening from UI presentation. Decouples event handling (history bursts, real-time broadcasts) from rendering. |
-| **Responsive Breakpoint** | 800.0 Logical Pixels (`LayoutBuilder`) | Standard split point for tablets/desktops vs smartphones. Screens >= 800px show dual-pane (Sidebar + Chat); screens < 800px show single-pane with Drawer. |
+| **Responsive Breakpoint** | 800.0 Logical Pixels (`LayoutBuilder`) | Standard split point for tablets/desktops vs smartphones. Screens >= 800px show dual-pane (Sidebar + Chat); screens < 800px show the list first, and a chat over it (§19). |
 | **Local Cache Database** | `hive_flutter` (`HiveLocalMessageRepository`) | Chosen over `sqflite` for unified cross-platform support across Web (IndexedDB), Windows, macOS, Linux, Android, and iOS without requiring C/FFI toolchains or WebAssembly build glue. |
 | **Cache-to-Live Handoff** | Two-stage initialization in `ChatBloc` | Stage 1 loads cached messages from Hive instantly (zero UI wait). Stage 2 connects WebSocket and deduplicates against the 50-message server burst using PostgreSQL UUIDs. |
 | **Catch-Up Synchronization** | Dedicated REST Endpoint (`GET /api/messages/sync`) | Fills message gaps after extended offline durations without overloading the initial WebSocket upgrade frame. Capped at 500 records per request to prevent payload bloat. |
@@ -288,21 +288,20 @@ Mobile software keyboards require dynamic layout insets to avoid obstructing the
        ├───────────────────────────┬────────────────────────────┤
        │   Width >= 800px (Desktop)│    Width < 800px (Mobile)  │
        │   Persistent Dual-Pane    │    Single-Pane Stacked     │
-       │   [Sidebar] + [ChatScreen]│    [ChatScreen] + [Drawer] │
+       │   [Sidebar] + [ChatScreen]│    [Sidebar] > [ChatScreen]│
        └───────────────────────────┴────────────────────────────┘
 ```
 
 ### 6.1 Responsive Breakpoint & Layout Logic
 - **Breakpoint**: `800.0` logical pixels evaluated via `LayoutBuilder`.
 - **Desktop/Tablet Mode (`>= 800px`)**:
-  - Persistent left `Sidebar` (270px fixed width).
+  - Persistent left `Sidebar`, a 360px glass column since §19.
   - Channels directory (`# general-lounge`, `# cat-memes`, `# treat-discussions`, …). **⚠ Correction**: these rooms and their unread counts are hardcoded mock data in `sidebar.dart`. The backend has a single room; selecting another room only changes the header text. ✅ **Fixed in 1.0.1**: the sidebar lists only the real lounge.
-  - Active lounge members list with online status indicator dots.
+  - Who is in the lounge: until §19 a list with status dots, since then the cats on the lounge's card.
   - User profile badge in footer with logout action.
   - Main chat viewport (`ChatScreen`) fills remaining horizontal space.
 - **Mobile Mode (`< 800px`)**:
-  - Full-screen `ChatScreen` with push/pop stacked navigation.
-  - AppBar leading hamburger menu button (`Icons.menu_rounded`) opens `Sidebar` in a modal `Drawer`.
+  - `Sidebar` as the first screen, `ChatScreen` over it. Before §19: `ChatScreen`, with `Sidebar` in a modal `Drawer`.
 
 ### 6.2 Local Storage Strategy (Hive vs. sqflite)
 - **Technology Chosen**: `hive: ^2.2.3` and `hive_flutter: ^1.1.0`.
@@ -597,7 +596,7 @@ Apple platforms enforce cryptographic code signing and provisioning profiles tha
 To test on iOS devices without waiting for Apple Developer Team certificate provisioning:
 1. Navigate to `https://meow.example.home.arpa` in Safari on iOS.
 2. Tap the Share button &rarr; **Add to Home Screen**.
-3. Launch **meowGram** from the Home Screen. The app runs in standalone fullscreen (`apple-mobile-web-app-capable: yes`, `black-translucent` status bar) with CanvasKit and core assets cached by `sw.js` for instant subsequent cold starts.
+3. Launch **meowGram** from the Home Screen. The app runs in standalone fullscreen (`apple-mobile-web-app-capable: yes`, `default` status bar since §19) with CanvasKit and core assets cached by `sw.js` for instant subsequent cold starts.
 
 #### 10.4.2 iOS Custom URL Scheme & Mobile Deep Link Interception
 For native mobile (iOS & Android) UAT and Authelia OIDC callback interception:
@@ -1896,3 +1895,39 @@ that the public sentinel still matches, and that the client never sees it.
 **Not checked:** `flutter test` (no client change, the version line only); the fleet.
 
 **Where we stopped / next step:** the owner merges and tags `v3.2.1`; the fleet pin follows.
+
+## 19. The redesign: chats first, cats, coloured light (2026-12-29)
+
+**What:** a new look for the client; no change to the server, routes, settings or schema. The
+rules are in [the design notes](docs/releases/release-3/design.md).
+
+- On phones the app opens on the list of chats. A chat opens over it and Back returns. The drawer
+  is gone. A window at least 800 px wide still shows both.
+- The list shows each chat's last message, read from the cache on the device
+  (`AccountStore.latestMessages`), so it works offline.
+- Every person and bot is a cat with its own coat (`theme/cats.dart`). It colours their messages
+  and the light behind the chat. Coats come from the user id, not from the server. In a household
+  of up to eight, no two are alike.
+- The light can be changed per chat, in its settings. It is stored on the device only
+  (key `l:<conversation>`) and removed with the group.
+- "general-lounge" is now called "The lounge" in the app. The API is unchanged.
+
+**Decided:**
+
+- A chat on a phone counts as read only once it is opened. Before, opening the app opened the
+  lounge and marked it read.
+- "N cats here now" is on the lounge's card only while the lounge is the connected chat. The
+  server reports presence for one conversation at a time.
+- The Home Screen web app now uses the `default` status bar instead of `black-translucent`, whose
+  clock is always white. iOS reads this tag when the app is added to the Home Screen. Apps added
+  earlier keep the white clock, so `ClockStrip` puts violet behind it in light mode. Adding the app
+  again gives the new bar, but is a new install: sign in and turn on alerts once more.
+- Fonts: Figtree and Gabarito (both SIL OFL) replace Plus Jakarta Sans.
+
+**Evidence:** `flutter analyze` clean, `flutter test` 188 passed, `go test ./...` passed without a
+database. The web build was tried in Chromium against a fake server.
+
+**Not checked:** a real iPhone: the clock, the keyboard, and how smooth the blurred bars are on
+older ones.
+
+**Where we stopped / next step:** the owner reviews and merges, then picks the version number.

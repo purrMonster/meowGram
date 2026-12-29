@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
 import 'package:meowgram_client/src/bloc/chat_bloc.dart';
 import 'package:meowgram_client/src/media/media_service.dart';
+import 'package:meowgram_client/src/models/conversation.dart';
 import 'package:meowgram_client/src/push/web_push_api.dart';
 import 'package:meowgram_client/src/push/web_push_controller.dart';
 import 'package:meowgram_client/src/push/web_push_platform.dart';
@@ -17,6 +18,8 @@ import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/services/conversations_controller.dart';
 import 'package:meowgram_client/src/services/notification_service.dart';
 import 'package:meowgram_client/src/storage/account_store.dart';
+import 'package:meowgram_client/src/storage/local_message_repository.dart';
+import 'package:meowgram_client/src/theme/cats.dart';
 import 'package:meowgram_client/src/widgets/sidebar.dart';
 
 /// Creates the connection for one conversation. Injectable for tests.
@@ -25,9 +28,10 @@ typedef SocketFactory = ChatWebSocketService Function(String? channelId);
 /// Responsive wrapper orchestrating the dual-pane desktop layout and single-pane mobile layout.
 ///
 /// - Threshold: 800.0 logical pixels.
-/// - Desktop / Tablet (>= 800px): the [Sidebar] with conversations and who is
-///   online on the left, and the selected [ChatScreen] on the right.
-/// - Mobile (< 800px): the [ChatScreen], with the [Sidebar] as a modal drawer.
+/// - Desktop / Tablet (>= 800px): the [Sidebar] with the conversations on the
+///   left, and the selected [ChatScreen] on the right.
+/// - Mobile (< 800px): the [Sidebar] as the first screen; the [ChatScreen] opens
+///   over it and goes back to it.
 ///
 /// Owns the [ConversationsController] and one [ChatBloc] with its socket for the
 /// selected conversation. Both survive resizing and rotation; selecting another
@@ -66,6 +70,11 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
   Timer? _accessRetry;
   String? _lastToken;
 
+  /// Whether a chat is open over the list, on phones.
+  bool _chatOpen = false;
+  final GlobalKey<NavigatorState> _pages = GlobalKey();
+  String? _newestSeen;
+
   String? get _mySub => widget.authController.userProfile?.sub;
 
   @override
@@ -90,8 +99,11 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
     unawaited(_media.refreshSettings());
     // A tapped notification opens meowGram on its chat ('' is the lounge).
     final launch = _pushPlatform.takeLaunchChat();
-    if (launch != null) _conversations.select(launch.isEmpty ? null : launch);
-    _openedSub = _pushPlatform.openedChats.listen(_conversations.select);
+    if (launch != null) {
+      _chatOpen = true;
+      _conversations.select(launch.isEmpty ? null : launch);
+    }
+    _openedSub = _pushPlatform.openedChats.listen(_open);
     _openChat();
     _conversations.addListener(_onConversationsChanged);
     unawaited(_conversations.start());
@@ -99,6 +111,18 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
     WidgetsBinding.instance.addObserver(this);
     auth.addListener(_onAuthChanged);
     _lastToken = auth.accessToken;
+  }
+
+  /// Selects a conversation and, on phones, opens it over the list.
+  void _open(String? channelId) {
+    if (!_chatOpen) setState(() => _chatOpen = true);
+    _conversations.select(channelId);
+  }
+
+  void _backToList() {
+    if (_chatOpen) setState(() => _chatOpen = false);
+    // What was just read, and what arrived meanwhile.
+    unawaited(_conversations.refresh());
   }
 
   /// Shows the selected conversation from the cache, then connects it.
@@ -126,15 +150,36 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
     _blocSub = _chatBloc.stream.listen((state) {
       // Settles whether the group is gone; see _onConversationsChanged.
       if (state.isForbidden) unawaited(_conversations.refresh());
+      _onChatState(state);
     });
     _chatBloc.add(
       ChatInitializeRequested(accessToken: widget.authController.accessToken),
     );
   }
 
+  /// Keeps the list in step with the connected conversation.
+  void _onChatState(ChatState state) {
+    _conversations.meet([
+      Principal(kind: 'human', id: _mySub ?? ''),
+      for (final user in state.activeUsers)
+        Principal(kind: 'human', id: user.sub),
+    ]);
+    final newest = state.messages.reversed
+        .where(LocalMessageRepository.isCacheable)
+        .firstOrNull;
+    if (newest == null || newest.id == _newestSeen) return;
+    _newestSeen = newest.id;
+    _conversations.noteMessage(newest);
+    // Nobody is reading it, so the server's count went up.
+    if (!_chatOpen && !newest.isFromSelf(_mySub)) {
+      unawaited(_conversations.refresh());
+    }
+  }
+
   /// The live connection usually brings it as well, unless it is down or shows
   /// another conversation.
   void _onPosted(ChatMessage message) {
+    _conversations.noteMessage(message);
     if (message.channelId == _socketService.channelId) {
       _chatBloc.add(ChatMessageReceived(message));
     } else {
@@ -236,15 +281,18 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
     widget.authController.logout();
   }
 
-  Future<void> _newChat() => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          fullscreenDialog: true,
-          builder: (_) => NewChatScreen(
-            conversations: _conversations,
-            currentSub: _mySub,
-          ),
+  Future<void> _newChat() async {
+    final started = await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        fullscreenDialog: true,
+        builder: (_) => NewChatScreen(
+          conversations: _conversations,
+          currentSub: _mySub,
         ),
-      );
+      ),
+    );
+    if ((started ?? false) && mounted) setState(() => _chatOpen = true);
+  }
 
   Future<void> _openAlerts() {
     final webPush = _webPush;
@@ -270,30 +318,26 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
         ),
       );
 
-  Widget _sidebar({required bool inDrawer}) {
-    void closing(VoidCallback action) {
-      if (inDrawer) Navigator.of(context).pop();
-      action();
-    }
-
-    return ListenableBuilder(
-      listenable: Listenable.merge([_conversations, _media]),
-      builder: (context, _) => Sidebar(
-        authController: widget.authController,
-        conversations: _conversations.conversations,
-        selectedChannel: _conversations.selected.channelId,
-        isStale: _conversations.isStale,
-        onSelected: (id) => closing(() => _conversations.select(id)),
-        onNewChat: _conversations.groupsSupported
-            ? () => closing(_newChat)
-            : null,
-        onAlerts: _media.alertsPath == null && _webPush == null
-            ? null
-            : () => closing(_openAlerts),
-        onLogoutPressed: () => closing(_logout),
-      ),
-    );
-  }
+  Widget _sidebar({required bool isPage}) => ListenableBuilder(
+        listenable: Listenable.merge([_conversations, _media]),
+        builder: (context, _) => CatCoats(
+          book: _conversations.coats,
+          child: Sidebar(
+            isPage: isPage,
+            authController: widget.authController,
+            conversations: _conversations.conversations,
+            selectedChannel: _conversations.selected.channelId,
+            isStale: _conversations.isStale,
+            latest: _conversations.latestIn,
+            onSelected: _open,
+            onNewChat: _conversations.groupsSupported ? _newChat : null,
+            onAlerts: _media.alertsPath == null && _webPush == null
+                ? null
+                : _openAlerts,
+            onLogoutPressed: _logout,
+          ),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -303,6 +347,8 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
         builder: (context, constraints) {
           final isDesktop =
               constraints.maxWidth >= ResponsiveLayout.desktopBreakpoint;
+          // A window made narrower keeps showing the chat.
+          if (isDesktop) _chatOpen = true;
           final chat = ChatScreen(
             key: ObjectKey(_chatBloc),
             authController: widget.authController,
@@ -311,21 +357,44 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
             conversations: _conversations,
             media: _media,
             isDesktop: isDesktop,
-            drawer: isDesktop
-                ? null
-                : Drawer(child: _sidebar(inDrawer: true)),
+            onBack: isDesktop ? null : _backToList,
+            onLeft: isDesktop ? null : _backToList,
           );
-          if (!isDesktop) return chat;
-          return Scaffold(
-            body: Row(
-              children: [
-                _sidebar(inDrawer: false),
-                Expanded(child: chat),
-              ],
-            ),
-          );
+          return isDesktop ? _sideBySide(chat) : _stacked(chat);
         },
       ),
     );
   }
+
+  /// One light behind both, so that the glass column floats over it too.
+  Widget _sideBySide(Widget chat) => Stack(
+        children: [
+          Positioned.fill(child: chat),
+          Positioned(
+            top: 0,
+            bottom: 0,
+            left: 0,
+            child: _sidebar(isPage: false),
+          ),
+        ],
+      );
+
+  Widget _stacked(Widget chat) => NavigatorPopHandler<Object?>(
+        onPopWithResult: (_) => _pages.currentState?.maybePop(),
+        child: Navigator(
+          key: _pages,
+          pages: [
+            MaterialPage<void>(
+              key: const ValueKey('list'),
+              child: _sidebar(isPage: true),
+            ),
+            if (_chatOpen)
+              MaterialPage<void>(key: ObjectKey(_chatBloc), child: chat),
+          ],
+          onDidRemovePage: (page) {
+            // Swiped or gone back, not replaced by another chat.
+            if (page.key == ObjectKey(_chatBloc) && _chatOpen) _backToList();
+          },
+        ),
+      );
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:meowgram_client/src/widgets/glass.dart';
 
-/// Bottom message composition bar with software keyboard awareness.
+/// The box to write in, floating over the messages.
 ///
 /// Sending clears the box and keeps the cursor in it.
 class ChatInputBar extends StatefulWidget {
@@ -82,72 +83,74 @@ class _ChatInputBarState extends State<ChatInputBar> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    // SafeArea already leaves out the home indicator while the keyboard is up.
-    return ColoredBox(
-      color: colors.surface,
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (widget.onAttach != null)
-                IconButton(
-                  icon: const Icon(Icons.add_photo_alternate_outlined),
-                  tooltip: 'Share photos or videos',
-                  color: colors.primary,
-                  onPressed: widget.onAttach,
-                ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  focusNode: _focusNode,
-                  autofocus: widget.autofocus,
-                  minLines: 1,
-                  maxLines: 5,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (_) => _submit(),
-                  style: theme.textTheme.bodyLarge,
-                  decoration: InputDecoration(
-                    hintText: widget.isConnected
-                        ? 'Message ${widget.place}'
-                        : 'Not connected. Drafts are kept.',
-                    hintMaxLines: 1,
-                    filled: true,
-                    fillColor: colors.surfaceContainer,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 13,
-                    ),
-                    border: _outline(Colors.transparent),
-                    enabledBorder: _outline(Colors.transparent),
-                    focusedBorder: _outline(colors.primary),
-                  ),
+    return GlassPanel(
+      radius: 28,
+      child: Padding(
+        padding: const EdgeInsets.all(5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (widget.onAttach != null)
+              IconButton(
+                icon: const Icon(Icons.image_outlined),
+                tooltip: 'Share photos or videos',
+                color: colors.primary,
+                onPressed: widget.onAttach,
+                style: _small,
+              )
+            else
+              const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                focusNode: _focusNode,
+                autofocus: widget.autofocus,
+                minLines: 1,
+                maxLines: 5,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _submit(),
+                style: theme.textTheme.bodyLarge,
+                decoration: InputDecoration(
+                  hintText: widget.isConnected
+                      ? 'Message ${widget.place}'
+                      : 'Not connected. Drafts are kept.',
+                  hintMaxLines: 1,
+                  isDense: true,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 11),
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
                 ),
               ),
-              const SizedBox(width: 8),
-              IconButton.filled(
-                icon: const Icon(Icons.send_rounded, size: 22),
-                tooltip: widget.isConnected ? 'Send message' : 'Reconnecting…',
-                onPressed: _canSend && widget.isConnected ? _submit : null,
-                style: IconButton.styleFrom(
-                  disabledBackgroundColor: colors.surfaceContainer,
-                  disabledForegroundColor: colors.outline,
+            ),
+            const SizedBox(width: 6),
+            IconButton.filled(
+              icon: const Icon(Icons.arrow_upward_rounded),
+              tooltip: widget.isConnected ? 'Send message' : 'Reconnecting…',
+              onPressed: _canSend && widget.isConnected ? _submit : null,
+              style: _small.copyWith(
+                backgroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.disabled)
+                      ? colors.primary.withValues(alpha: 0.16)
+                      : colors.primary,
+                ),
+                foregroundColor: WidgetStateProperty.resolveWith(
+                  (states) => states.contains(WidgetState.disabled)
+                      ? colors.onSurfaceVariant
+                      : colors.onPrimary,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  static OutlineInputBorder _outline(Color color) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(24),
-        borderSide: BorderSide(color: color, width: 1.5),
-      );
+  static final ButtonStyle _small = IconButton.styleFrom(
+    minimumSize: const Size(44, 44),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  );
 }

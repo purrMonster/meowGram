@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:meowgram_client/src/services/alerts_api.dart';
 import 'package:meowgram_client/src/theme/app_theme.dart';
+import 'package:meowgram_client/src/widgets/glass.dart';
+import 'package:meowgram_client/src/widgets/scrolling.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Sets up alerts on a phone: install ntfy, subscribe, try it.
@@ -94,8 +96,8 @@ class _AlertsScreenState extends State<AlertsScreen> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Alerts')),
+    return LitPage(
+      title: 'Alerts',
       body: SafeArea(
         bottom: false,
         child: Center(
@@ -106,7 +108,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
                 20,
                 24,
                 20,
-                32 + MediaQuery.paddingOf(context).bottom,
+                bottomPadding(context, minimum: 32),
               ),
               children: [
                 Text(
@@ -248,7 +250,7 @@ class _CopyField extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainer,
+        color: ChatColors.of(context).card,
         borderRadius: BorderRadius.circular(Corners.control),
       ),
       child: Row(

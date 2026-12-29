@@ -7,6 +7,7 @@ import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/services/conversation_api.dart';
 import 'package:meowgram_client/src/services/sync_service.dart';
 import 'package:meowgram_client/src/storage/account_store.dart';
+import 'package:meowgram_client/src/theme/cats.dart';
 
 /// The conversation list, the selected conversation, and every change to them.
 ///
@@ -58,6 +59,18 @@ class ConversationsController extends ChangeNotifier {
       .where((c) => !c.muted && c.channelId != _selected.channelId)
       .fold(0, (sum, c) => sum + c.unreadCount);
 
+  final Map<String?, ChatMessage> _latest = {};
+
+  /// The newest message on this device, for the list.
+  ChatMessage? latestIn(String? channelId) => _latest[channelId];
+
+  final Map<String?, ChatLight> _lights = {};
+
+  ChatLight lightOf(String? channelId) => _lights[channelId] ?? ChatLight.cats;
+
+  /// What everybody's cat looks like.
+  final CoatBook coats = CoatBook();
+
   Timer? _poll;
   bool _disposed = false;
   Future<void>? _refreshing;
@@ -77,7 +90,47 @@ class ConversationsController extends ChangeNotifier {
     if (_disposed) return;
     // Unless the server was faster.
     if (_stale && cached.isNotEmpty) _apply(cached);
+    await _quietly(_loadLooks());
+    if (_disposed) return;
     await refresh();
+  }
+
+  Future<void> _loadLooks() async {
+    final latest = await store.latestMessages();
+    final lights = await store.lights();
+    if (_disposed) return;
+    latest.values.forEach(_keepLatest);
+    for (final MapEntry(:key, :value) in lights.entries) {
+      final light = ChatLight.values.asNameMap()[value];
+      if (light != null) _lights.putIfAbsent(key, () => light);
+    }
+    notifyListeners();
+  }
+
+  /// Shows [message] in the list if it is the newest of its conversation.
+  void noteMessage(ChatMessage message) {
+    if (!_disposed && _keepLatest(message)) notifyListeners();
+  }
+
+  bool _keepLatest(ChatMessage message) {
+    final known = _latest[message.channelId];
+    if (known != null && ChatMessage.compare(message, known) <= 0) return false;
+    _latest[message.channelId] = message;
+    if (message.senderId != null) {
+      coats.meet([Principal(kind: message.senderKind, id: message.senderId!)]);
+    }
+    return true;
+  }
+
+  /// Gives these people coats of their own.
+  void meet(Iterable<Principal> cats) {
+    if (coats.meet(cats) && !_disposed) notifyListeners();
+  }
+
+  void setLight(String? channelId, ChatLight light) {
+    _lights[channelId] = light;
+    notifyListeners();
+    unawaited(_quietly(store.saveLight(channelId, light.name)));
   }
 
   set foreground(bool value) {
@@ -145,6 +198,7 @@ class ConversationsController extends ChangeNotifier {
         ? [const Conversation(), ...list]
         : list;
     for (final c in _list) {
+      coats.meet(c.members);
       if (c.channelId != _selected.channelId) continue;
       _selected = c;
       _selectedGone = false;
@@ -183,6 +237,8 @@ class ConversationsController extends ChangeNotifier {
   Future<void> _forget(String channelId) async {
     _caughtUp.remove(channelId);
     _read.remove(channelId);
+    _latest.remove(channelId);
+    _lights.remove(channelId);
     if (channelId == _selected.channelId) _selectedGone = true;
     _list = [for (final c in _list) if (c.channelId != channelId) c];
     await _quietly(store.dropGroup(channelId));
@@ -212,9 +268,16 @@ class ConversationsController extends ChangeNotifier {
         continue;
       }
       final sync = _sync = syncFor(c.channelId);
-      if (await sync.sync() != null) _caughtUp[c.channelId] = c.lastActivityAt;
+      final caughtUp = await sync.sync() != null;
+      if (caughtUp) _caughtUp[c.channelId] = c.lastActivityAt;
       sync.dispose();
       _sync = null;
+      if (!caughtUp || _disposed) continue;
+      final cached = await store.messages(c.channelId).getCachedMessages();
+      // It may have been left meanwhile.
+      if (cached.isNotEmpty && _list.any((l) => l.channelId == c.channelId)) {
+        noteMessage(cached.last);
+      }
     }
   }
 

@@ -48,6 +48,7 @@ class _ServerSetupScreenState extends State<ServerSetupScreen> {
                   enabled: !loading,
                   autofocus: true,
                   autocorrect: false,
+                  autofillHints: const [AutofillHints.url],
                   keyboardType: TextInputType.url,
                   textInputAction: TextInputAction.go,
                   onSubmitted: (_) => _connect(),

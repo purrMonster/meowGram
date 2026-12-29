@@ -10,15 +10,18 @@
 
   <!-- iOS PWA meta tags & icons -->
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <!-- "default": the page starts below the clock, which iOS draws dark or light
+       to suit theme-color. iOS reads this when the app is added to the Home
+       Screen; ones added earlier keep the old bar (see ClockStrip). -->
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="meowGram">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
   <link rel="apple-touch-icon" sizes="512x512" href="icons/Icon-512.png">
 
   <!-- Standard & PWA meta tags -->
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="theme-color" content="#46328F" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#221B3D" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#FBFAFE" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0E0B16" media="(prefers-color-scheme: dark)">
 
   <title>meowGram</title>
   <link rel="icon" type="image/png" href="favicon.png"/>
@@ -34,8 +37,8 @@
   </script>
   <!-- Logo splash until Flutter paints its first frame. -->
   <style>
-    body { margin: 0; background: #46328F; }
-    @media (prefers-color-scheme: dark) { body { background: #221B3D; } }
+    body { margin: 0; background: #FBFAFE; }
+    @media (prefers-color-scheme: dark) { body { background: #0E0B16; } }
     #splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
     #splash img { width: 96px; height: 96px; border-radius: 22.5%; }
   </style>
@@ -45,9 +48,9 @@
   <!--
     Keep viewport-fit=cover once Flutter starts. Flutter 3.44 swaps the
     viewport tag above for its own, which drops viewport-fit=cover. In the
-    iPhone Home Screen app the page is then laid out for one viewport and
-    switched to another under the black-translucent status bar, and taps land
-    below where the finger touches. It also zeroes env(safe-area-inset-*),
+    iPhone Home Screen app with the black-translucent status bar of 3.2 and
+    older, the page is then laid out for one viewport and switched to another,
+    and taps land below where the finger touches. It also zeroes env(safe-area-inset-*),
     which lib/src/platform/device_insets_web.dart reads. The observer adds the
     descriptor back before the browser lays the page out again. Flutter 3.50
     keeps viewport-fit itself (flutter/flutter#84833); remove this script when

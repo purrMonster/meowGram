@@ -10,6 +10,7 @@ import 'package:meowgram_client/src/screens/attach_screen.dart';
 import 'package:meowgram_client/src/screens/media_viewer_screen.dart';
 import 'package:meowgram_client/src/storage/thumbnail_cache.dart';
 import 'package:meowgram_client/src/widgets/media_tile.dart';
+import 'package:meowgram_client/src/widgets/sidebar.dart';
 
 import 'support/chat_app.dart';
 import 'support/fake_meowgram.dart';
@@ -229,6 +230,8 @@ void main() {
       ..camera = true;
     final app = await ChatApp.create(server: server);
     await app.pump(tester, size: const Size(390, 844));
+    await tester.tap(find.byType(LoungeCard));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Share photos or videos'));
     await tester.pumpAndSettle();
     expect(find.text('Take a photo'), findsOneWidget);
@@ -236,7 +239,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Share 2'), findsOneWidget);
     expect(find.text('Video'), findsOneWidget);
-    await tester.tap(find.byType(CloseButton));
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(server.uploads, 0);
     await app.close(tester);
@@ -247,6 +250,8 @@ void main() {
     (mediaPicker as FakePicker).files = [picked(png)];
     final app = await ChatApp.create(server: server);
     await app.pump(tester, size: const Size(320, 568));
+    await tester.tap(find.byType(LoungeCard));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Share photos or videos'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Share'));

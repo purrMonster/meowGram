@@ -17,19 +17,25 @@ everything that made the app look like a developer's test page.
 | Raw user ids and a red sign-out button in the sidebar | Medium | Removed; quieter button |
 | Message text was missing for screen readers on the web | Medium | Readable |
 
-## Rules
+## Rules (since the redesign of 2026-12-29)
 
-`client/lib/src/theme/app_theme.dart` holds all of it. Screens take colours, sizes
-and shapes from there.
+The household's cats are the design; everything else stays quiet. `client/lib/src/theme/`
+holds all of it. Screens take colours, sizes and shapes from there.
 
-- **Colour:** one accent, violet, on slightly violet neutrals. The top bar is dark
-  in both modes because iOS draws a white clock over it.
-- **Type:** Plus Jakarta Sans (SIL Open Font License), bundled, four weights. Digits
-  of equal width for times and counts.
-- **Shape:** 12 for controls, 16 for panels, 18 for bubbles. Only avatars and the
-  message box are round.
-- **Touch:** targets of 48 points.
+- **Cats:** everyone has a coat (`cats.dart`): a face, a bubble colour in light and dark, and a
+  light. The first message of a run has ears. The name always stands beside it as text, so nobody
+  has to know the colours.
+- **Light:** two soft glows of the chat's cats behind the messages. How strong depends on the
+  colour: text on it keeps a contrast of 4.5 to 1.
+- **Glass:** only for what floats over scrolling content: the bar, the message box, the column on
+  computers, round buttons. Never for messages. Solid for people who ask for more contrast.
+- **Colour:** one accent, violet, for what can be tapped and for your own messages.
+- **Type:** Figtree, and Gabarito for the few big titles (both SIL Open Font License), bundled.
+  17 for messages, at least 13 elsewhere.
+- **Shape:** 16 for fields, 20 for cards and bubbles. What floats is fully round.
+- **Touch:** targets of 48 points, 44 in the message box.
 - **Motion:** only to show a change, and none for people who asked for less.
+- **Light and dark** follow the device. There is no switch in the app.
 
-Checked at 320, 390 and 1200 points wide, in light and dark, with text at twice the
-size. Landing-page rules from the design skills were left out: this is an app.
+Contrast is tested for every coat and light, in both modes (`test/look_test.dart`), and the
+screens at 320 points wide with text at twice the size.

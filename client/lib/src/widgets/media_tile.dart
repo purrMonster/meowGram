@@ -22,6 +22,8 @@ class MediaTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Follows the bubble it sits in, 4 points further in.
+    final corners = BorderRadius.circular(Corners.bubble - 4);
     final isVideo = message.media!.isVideo;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -31,7 +33,7 @@ class MediaTile extends StatelessWidget {
           image: true,
           label: '${isVideo ? 'Video' : 'Photo'} from $sender',
           child: InkWell(
-            borderRadius: BorderRadius.circular(Corners.bubble - 4),
+            borderRadius: corners,
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute<void>(
                 fullscreenDialog: true,
@@ -43,7 +45,7 @@ class MediaTile extends StatelessWidget {
               ),
             ),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(Corners.bubble - 4),
+              borderRadius: corners,
               // Always the same size, so nothing jumps when pictures arrive.
               child: SizedBox.square(
                 dimension: side,

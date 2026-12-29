@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:meowgram_client/src/widgets/glass.dart';
 
 /// Says that the chat is not connected, once that has lasted long enough to
 /// matter. A short interruption shows nothing and moves nothing.
@@ -61,11 +62,11 @@ class _ConnectionBannerState extends State<ConnectionBanner> {
     return Semantics(
       liveRegion: true,
       container: true,
-      child: Container(
-        color: theme.colorScheme.surfaceContainerHigh,
-        padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+      child: GlassPanel(
+        radius: 24,
         child: Row(
           children: [
+            const SizedBox(width: 16),
             Icon(
               Icons.cloud_off_rounded,
               size: 20,
@@ -73,9 +74,12 @@ class _ConnectionBannerState extends State<ConnectionBanner> {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                'Not connected. You can still read what’s on this device.',
-                style: theme.textTheme.bodySmall,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Not connected. You can still read what’s on this device.',
+                  style: theme.textTheme.bodySmall,
+                ),
               ),
             ),
             TextButton(onPressed: widget.onRetry, child: const Text('Retry')),

@@ -41,7 +41,7 @@ class Principal {
 /// One entry of the conversation list: the lounge ([channelId] null) or a group.
 @immutable
 class Conversation {
-  static const String loungeTitle = 'general-lounge';
+  static const String loungeTitle = 'The lounge';
 
   final String? channelId;
   final String? name;
