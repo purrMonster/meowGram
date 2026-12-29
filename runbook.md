@@ -1970,5 +1970,7 @@ first name; this table translates it.
 
 **Not checked:** installing 0.3.3 over an older app on a real device.
 
-**Where we stopped / next step:** the owner merges, tags `v0.3.3` and runs the rename. The fleet pin
-follows once the 0.3.3 images exist.
+**Where we stopped / next step:** `v0.3.3` is tagged and its images are on GHCR. The rename is left:
+the owner pushes the new tags (GitHub refuses that from a workflow, because the old commits hold other
+workflow files), then starts the workflow "Rename old versions", first as a plan and then with the box
+ticked. After that, delete `rename-versions.yml` and `deploy/scripts/rename_versions.py`.
