@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$source = (& git -C $root rev-parse 'v2.0.0^{}').Trim()
-if ($LASTEXITCODE -ne 0 -or $source -ne 'be15cec6ceed2cb4a21b69cfe5e4548d2bfd818c') { throw 'Expected actual v2.0.0 tag is unavailable or changed.' }
+# 0.2.0, first released as 2.0.0. By commit, so renaming the tag can't break it.
+$source = 'be15cec6ceed2cb4a21b69cfe5e4548d2bfd818c'
 $suffix = [guid]::NewGuid().ToString('N')
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $scratch = Join-Path $tempRoot "meowgram-legacy-decoder-$suffix"

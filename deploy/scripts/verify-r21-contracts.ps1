@@ -7,7 +7,7 @@ $compose = Join-Path $repo 'deploy/r21-contracts.compose.yml'
 New-Item -ItemType Directory -Path (Join-Path $scratch 'r2') -Force | Out-Null
 try {
     $archive = Join-Path $scratch 'r2.tar'
-    git -C $repo archive --format=tar --output=$archive v2.0.0 server
+    git -C $repo archive --format=tar --output=$archive be15cec6ceed2cb4a21b69cfe5e4548d2bfd818c server
     if ($LASTEXITCODE -ne 0) { throw 'Cannot export v2.0.0.' }
     tar -xf $archive -C (Join-Path $scratch 'r2')
     if ($LASTEXITCODE -ne 0) { throw 'Cannot extract v2.0.0.' }

@@ -6,14 +6,15 @@ $scratch = Join-Path $tempRoot $project
 $compose = Join-Path $repo 'deploy/rollback.compose.yml'
 New-Item -ItemType Directory -Path $scratch | Out-Null
 try {
- foreach ($release in @(@{Context='previous'; Tag='v1.1.0'}, @{Context='r2'; Tag='v2.0.0'})) {
+ # 0.1.1 and 0.2.0, first released as 1.1.0 and 2.0.0.
+ foreach ($release in @(@{Context='previous'; Commit='6269dcdba49e07ee422218a3792ed625be9b2a64'}, @{Context='r2'; Commit='be15cec6ceed2cb4a21b69cfe5e4548d2bfd818c'})) {
   $context = Join-Path $scratch $release.Context
   $archive = Join-Path $scratch ($release.Context + '.tar')
   New-Item -ItemType Directory -Path $context | Out-Null
-  git -C $repo archive --format=tar --output=$archive $release.Tag server
-  if ($LASTEXITCODE -ne 0) { throw "Cannot export $($release.Tag)." }
+  git -C $repo archive --format=tar --output=$archive $release.Commit server
+  if ($LASTEXITCODE -ne 0) { throw "Cannot export $($release.Commit)." }
   tar -xf $archive -C $context
-  if ($LASTEXITCODE -ne 0) { throw "Cannot extract $($release.Tag)." }
+  if ($LASTEXITCODE -ne 0) { throw "Cannot extract $($release.Commit)." }
  }
  docker build --build-context "previous=$(Join-Path $scratch 'previous')" --build-context "r2=$(Join-Path $scratch 'r2')" -f "$repo/deploy/rollback/Dockerfile" -t meowgram-rollback:verification $repo
  if ($LASTEXITCODE -ne 0) { throw 'Rollback fixture build failed.' }

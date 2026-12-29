@@ -7,6 +7,9 @@ settings and secrets.
 Use the shell function `dc` and the backup check from the
 [R2 rollout](../release-2/rollout.md), sections 1 and 2.
 
+The version numbers below are the first ones. Since 2026-12-29 these releases are called 0.x: 3.0.1 is
+0.3.0, 3.1.0 is 0.3.1 and 3.2.0 is 0.3.2 ([table](../../../runbook.md)).
+
 ## 1. Back up and upgrade, lounge only
 
 1. Stop the server, take a dump, copy it off the node and prove that it restores.
