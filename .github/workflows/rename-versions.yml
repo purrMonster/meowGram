@@ -1,0 +1,34 @@
+name: Rename old versions
+# One-off (runbook section 20): old release pages and images get their 0.x names, then the
+# old tags go. Run it by hand from main. Delete this file and its script once it is done.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Rename for real (unticked only shows the plan)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: rename-versions
+jobs:
+  rename:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # release pages, and removing the old tags
+      packages: write   # image names
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Rename
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          if [ "$APPLY" = true ]; then
+            python3 -u deploy/scripts/rename_versions.py --apply
+          else
+            python3 -u deploy/scripts/rename_versions.py
+          fi

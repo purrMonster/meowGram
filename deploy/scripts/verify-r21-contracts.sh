@@ -23,8 +23,9 @@ trap cleanup 0
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# 0.2.0, first released as 2.0.0. By commit, so renaming the tag can't break it.
 mkdir "$scratch/r2"
-git -C "$repo" archive --format=tar --output="$scratch/r2.tar" v2.0.0 server
+git -C "$repo" archive --format=tar --output="$scratch/r2.tar" be15cec6ceed2cb4a21b69cfe5e4548d2bfd818c server
 tar -xf "$scratch/r2.tar" -C "$scratch/r2"
 docker build --build-context "r2=$scratch/r2" -f "$repo/deploy/r21-contracts/Dockerfile" -t "$project-contracts" "$repo"
 for zone in UTC Asia/Kolkata; do

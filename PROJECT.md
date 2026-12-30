@@ -30,7 +30,7 @@ See the [overview](README.md) and [current design](runbook.md).
 
 ## Open points
 
-- Owner: tag `v0.3.3` once its pull request is merged. The fleet pin PR follows when its images exist, and must also tell Dependabot to ignore meowGram 1.0.0 and up ([runbook §20](runbook.md)).
+- Owner: run the rename of the old releases to 0.x once PR 87 is merged ([runbook §20](runbook.md)).
 - Owner: turn Web Push on as the [rollout](docs/releases/release-3/rollout.md), section 5, says.
 - Web Push on a real iPhone (issue 75's done check) and the shared refresh in Safari have not been tried yet.
 - Owner: the Dart jose Dependabot alert stays open by choice (the app already uses 0.3.5+2).

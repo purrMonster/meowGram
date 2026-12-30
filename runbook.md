@@ -1662,7 +1662,7 @@ LLDAP 0.6.3 over LDAPS pass the combined API acceptance harness. R2 remains
 API-only; channels are R2.1 planning and media is deferred to R3.
 
 Production Compose now pulls versioned GHCR server/web images using required
-MEOWGRAM_VERSION (example 2.0.0, must match a published tag). Build sections live
+MEOWGRAM_VERSION (example 0.3.3, must match a published tag). Build sections live
 in the explicit docker-compose.build.yml local-dev override. No latest tag is
 used or published by release.yml. Client version is 2.0.0+4; the owner release tag
 must be v2.0.0. workflow_dispatch builds packages without publishing. Neither
@@ -1704,7 +1704,7 @@ live changes, package visibility change or release publication was performed.
 
 | Deployment setting | Default/example | Meaning |
 |---|---|---|
-| MEOWGRAM_VERSION | required; example 2.0.0 | Compose-only version for both GHCR images; must match a published image tag. Not a Go server setting. |
+| MEOWGRAM_VERSION | required; example 0.3.3 | Compose-only version for both GHCR images; must match a published image tag. Not a Go server setting. |
 
 
 ### 14.1 Epic 2.5 verification folded from story logs
@@ -1934,41 +1934,43 @@ older ones.
 
 ## 20. Versions restart at 0.3.3 (2026-12-29)
 
-**What:** the release after 3.2.0 is 0.3.3, not 3.2.1 (owner, 2026-12-29). It holds the redesign
-(§19), the refused-bot log cause (§18) and the iPhone tap fix (PR 84). No schema change since
-3.2.0 (still 12).
+**What:** the release after 3.2.0 is 0.3.3, not 3.2.1, and the older releases are renamed to match
+(owner, 2026-12-29). 0.3.3 holds the redesign (§19), the refused-bot log cause (§18) and the iPhone
+tap fix (PR 84). No schema change since 3.2.0 (still 12).
 
-**Old numbers in the new scheme** (`X.Y.Z` reads as `0.X.Y`). The old tags and images keep their names:
+**New names** (`X.Y.Z` became `0.X.Y`). Text written before today, here and in `docs/`, uses the
+first name; this table translates it.
 
-| Released as | Build | Reads as | Note |
+| First released as | Build | Now | Commit |
 |---|---|---|---|
 | 1.0.0 | 1 | 0.1.0 | never tagged |
-| 1.0.1 | 2 | 0.1.0 | never tagged; same new number as 1.0.0 |
-| 1.1.0 | 3 | 0.1.1 | |
-| 2.0.0 | 4 | 0.2.0 | |
-| 3.0.0 | 5 | 0.3.0 | |
-| 3.0.1 | 6 | 0.3.0 | same new number as 3.0.0; dependency updates only |
-| 3.1.0 | 7 | 0.3.1 | |
-| 3.2.0 | 8 | 0.3.2 | |
+| 1.0.1 | 2 | 0.1.0 | never tagged |
+| 1.1.0 | 3 | 0.1.1 | `6269dcd` |
+| 2.0.0 | 4 | 0.2.0 | `be15cec` |
+| 3.0.0 | 5 | 0.3.0-rc.1 | `1f30125` |
+| 3.0.1 | 6 | 0.3.0 | `a8c498f` |
+| 3.1.0 | 7 | 0.3.1 | `447c4cb` |
+| 3.2.0 | 8 | 0.3.2 | `24ef8ac` |
 | 3.2.1 | 9 | none | never tagged; its changes are in 0.3.3 |
 | 0.3.3 | 10 | 0.3.3 | first release under the new scheme |
 
-**Rules from here:**
+3.0.0 and 3.0.1 would both be 0.3.0. The later one has it, because it carries the security updates.
 
+**Good to know:**
+
+- The renamed images are byte for byte the same, with the same digests, so a pin by digest keeps
+  working. The apps inside them and the renamed installers still show their first number.
 - The build number (after `+` in `pubspec.yaml`) keeps counting up. Android compares only that, so
   0.3.3+10 installs over 3.2.0+8.
-- Don't delete or move the old tags. CI exports `v1.1.0` and `v2.0.0` for the rollback and old-client
-  tests, and one script checks the exact commit of `v2.0.0`.
-- Don't add new-number tags to old commits. The release workflow stops when the tag and `pubspec.yaml`
-  differ, so each one is a failed run and no image.
+- The rollback and old-client tests now find the old releases by commit, not by tag.
 - The database check uses the schema number, not the app version. Nothing in the server or the app
   compares versions.
-- To Dependabot 3.2.0 is newer than 0.3.3. The fleet needs an ignore rule for `meowgram-server` and
-  `meowgram-web`, versions `>=1.0.0`, in the same change that pins 0.3.3. Otherwise it offers the
-  old image as an update.
-- 1.1.0, 2.0.0, 3.0.0, 3.0.1, 3.1.0 and 3.2.0 stay taken. Skip them if the scheme ever gets that far.
+- To Dependabot 3.2.0 is newer than 0.3.3. Once the old image names are gone it has nothing to
+  offer; until then, don't merge a fleet PR that moves meowGram back to 3.x.
 
 **Not checked:** installing 0.3.3 over an older app on a real device.
 
-**Where we stopped / next step:** the owner merges and tags `v0.3.3`; the fleet pin and the
-Dependabot rule follow once the images exist.
+**Where we stopped / next step:** `v0.3.3` is tagged and its images are on GHCR. The rename is left:
+the owner pushes the new tags (GitHub refuses that from a workflow, because the old commits hold other
+workflow files), then starts the workflow "Rename old versions", first as a plan and then with the box
+ticked. After that, delete `rename-versions.yml` and `deploy/scripts/rename_versions.py`.

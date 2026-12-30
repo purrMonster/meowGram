@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-source=$(git -C "$root" rev-parse 'v2.0.0^{}')
-test "$source" = be15cec6ceed2cb4a21b69cfe5e4548d2bfd818c
+# 0.2.0, first released as 2.0.0. By commit, so renaming the tag can't break it.
+source=be15cec6ceed2cb4a21b69cfe5e4548d2bfd818c
 scratch=$(mktemp -d)
 image="meowgram-legacy-decoder:$(basename "$scratch" | tr '[:upper:]' '[:lower:]')"
 cleanup() {
