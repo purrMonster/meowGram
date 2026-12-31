@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:meowgram_client/src/services/alerts_api.dart';
-import 'package:meowgram_client/src/theme/app_theme.dart';
+import 'package:meowgram_client/src/widgets/copy_field.dart';
 import 'package:meowgram_client/src/widgets/glass.dart';
 import 'package:meowgram_client/src/widgets/scrolling.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -178,14 +178,14 @@ class _AlertsScreenState extends State<AlertsScreen> {
       ),
       const SizedBox(height: 12),
       if (!address.isPublicServer) ...[
-        _CopyField(
+        CopyField(
           label: 'Server',
           value: address.server,
           onCopy: () => _copy('Server', address.server),
         ),
         const SizedBox(height: 12),
       ],
-      _CopyField(
+      CopyField(
         label: 'Topic',
         value: address.topic,
         onCopy: () => _copy('Topic', address.topic),
@@ -229,54 +229,5 @@ class _AlertsScreenState extends State<AlertsScreen> {
         style: muted,
       ),
     ];
-  }
-}
-
-/// A value to copy by button, or by selecting it.
-class _CopyField extends StatelessWidget {
-  final String label;
-  final String value;
-  final VoidCallback onCopy;
-
-  const _CopyField({
-    required this.label,
-    required this.value,
-    required this.onCopy,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 10, 4, 10),
-      decoration: BoxDecoration(
-        color: ChatColors.of(context).card,
-        borderRadius: BorderRadius.circular(Corners.control),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: theme.textTheme.labelMedium!.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                SelectableText(value, style: theme.textTheme.bodyLarge),
-              ],
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.copy_rounded),
-            tooltip: 'Copy ${label.toLowerCase()}',
-            onPressed: onCopy,
-          ),
-        ],
-      ),
-    );
   }
 }

@@ -1974,3 +1974,21 @@ first name; this table translates it.
 the owner pushes the new tags (GitHub refuses that from a workflow, because the old commits hold other
 workflow files), then starts the workflow "Rename old versions", first as a plan and then with the box
 ticked. After that, delete `rename-versions.yml` and `deploy/scripts/rename_versions.py`.
+
+## 21. The iPhone share menu (2026-12-31)
+
+**What:** "Send to meowGram" in the iPhone share menu, through a Shortcut that people add from the
+app. Setup, requests and the key's limits: [share-shortcut.md](docs/releases/release-3/share-shortcut.md).
+Schema 13 (one new table, `share_keys`). No new settings: it is on wherever photos are.
+
+**Decisions:**
+
+- The owner approved the share-only key on 2026-12-31, an exception to "no self-issued tokens"
+  (AGENTS.md §2). Copy and paste was the alternative without a key.
+- One key per person, because Shortcuts syncs through iCloud to their other devices.
+- The Shortcut sends the bare file: it can't put the fields of a form in order, which
+  `POST /api/media` needs.
+- The signed Shortcut is served by the web app and holds no address or key.
+
+**Undo:** each person can turn their key off; `DELETE FROM share_keys;` ends all of them. Servers
+before this one refuse to start on schema 13, so take the backup first.

@@ -89,6 +89,12 @@ where the two disagree, the runbook wins.
   member lists, people search or other chat management, and must not reopen the
   chat after the person leaves. See
   [bots writing to one person](docs/releases/release-3/bot-private-chats.md).
+  **Owner-approved exception (2026-12-31):** each person may hold one share-only
+  key for the iPhone Shortcut. It lists that person's chat names and posts photos
+  and videos as them, on `/api/share` alone; it never reads messages or opens any
+  other route. The server keeps only its hash, a new key ends the old one, and it
+  ends after a year. See
+  [the iPhone share menu](docs/releases/release-3/share-shortcut.md).
 - **The Flutter app holds no client secret.** It's a public OAuth 2.0 client
   using Authorization Code + PKCE (S256), with client ID `meowgram`. The backend
   verifies access tokens (JWTs) against Authelia's JWKS: issuer

@@ -28,6 +28,9 @@ class Sidebar extends StatelessWidget {
   /// Null hides the button (the server sends no alerts).
   final VoidCallback? onAlerts;
 
+  /// Null hides the button (not an Apple device, or no photos on the server).
+  final VoidCallback? onShareMenu;
+
   /// The list and badges are from before the connection was lost.
   final bool isStale;
   final VoidCallback? onLogoutPressed;
@@ -47,6 +50,7 @@ class Sidebar extends StatelessWidget {
     this.onSelected,
     this.onNewChat,
     this.onAlerts,
+    this.onShareMenu,
     this.isStale = false,
     this.onLogoutPressed,
     this.activeUsers,
@@ -271,6 +275,13 @@ class Sidebar extends StatelessWidget {
               color: muted,
               onPressed: onAlerts,
             ),
+          if (onShareMenu != null)
+            IconButton(
+              icon: const Icon(Icons.ios_share_rounded),
+              tooltip: 'Add to the share menu',
+              color: muted,
+              onPressed: onShareMenu,
+            ),
           IconButton(
             icon: const Icon(Icons.logout_rounded),
             tooltip: 'Sign out',
@@ -313,6 +324,15 @@ class Sidebar extends StatelessWidget {
                     onTap: () {
                       Navigator.of(context).pop();
                       onAlerts!();
+                    },
+                  ),
+                if (onShareMenu != null)
+                  ListTile(
+                    leading: const Icon(Icons.ios_share_rounded),
+                    title: const Text('Add to the share menu'),
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      onShareMenu!();
                     },
                   ),
                 ListTile(

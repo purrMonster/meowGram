@@ -45,7 +45,7 @@ type ClientMediaConfig struct {
 	Path          string `json:"path"`
 	ImageMaxBytes int64  `json:"image_max_bytes"`
 	VideoMaxBytes int64  `json:"video_max_bytes"`
-	// Where the app makes the key for the iPhone Shortcut. Absent before 0.3.6.
+	// Where the app makes the key for the iPhone Shortcut. Absent on older servers.
 	ShareKeyPath string `json:"share_key_path"`
 }
 
