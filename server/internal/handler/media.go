@@ -21,6 +21,7 @@ import (
 	"meowgram/server/internal/auth"
 	"meowgram/server/internal/chat"
 	"meowgram/server/internal/immich"
+	"meowgram/server/internal/model"
 	"meowgram/server/internal/repository"
 )
 
@@ -118,16 +119,7 @@ func (h *Media) upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer h.leave(user.AutheliaSub)
-
-	// The server's own deadlines are meant for small requests.
-	control := http.NewResponseController(w)
-	_ = control.SetWriteDeadline(time.Now().Add(h.Timeout + h.stall))
-	body := &steadyReader{reader: r.Body, stall: h.stall, control: control}
-	r.Body = struct {
-		io.Reader
-		io.Closer
-	}{body, r.Body}
-	ctx, cancel := context.WithTimeout(r.Context(), h.Timeout)
+	ctx, cancel, body := h.patient(w, r)
 	defer cancel()
 
 	form, err := r.MultipartReader()
@@ -140,7 +132,26 @@ func (h *Media) upload(w http.ResponseWriter, r *http.Request) {
 		writeSyncJSONError(w, 400, "invalid_request", "invalid upload form")
 		return
 	}
-	if err = h.Service.Attempt(user.AutheliaSub); err != nil {
+	h.post(ctx, w, r, user, fields, file, body)
+}
+
+// patient gives a request the time that a large file needs. The server's own
+// deadlines are meant for small requests.
+func (h *Media) patient(w http.ResponseWriter, r *http.Request) (context.Context, context.CancelFunc, *steadyReader) {
+	control := http.NewResponseController(w)
+	_ = control.SetWriteDeadline(time.Now().Add(h.Timeout + h.stall))
+	body := &steadyReader{reader: r.Body, stall: h.stall, control: control}
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{body, r.Body}
+	ctx, cancel := context.WithTimeout(r.Context(), h.Timeout)
+	return ctx, cancel, body
+}
+
+// post stores one file and posts it as user, then answers with the message.
+func (h *Media) post(ctx context.Context, w http.ResponseWriter, r *http.Request, user *model.User, fields uploadFields, file io.Reader, body *steadyReader) {
+	if err := h.Service.Attempt(user.AutheliaSub); err != nil {
 		var rate *chat.MessageRateError
 		wait := 1
 		if errors.As(err, &rate) {
@@ -149,7 +160,7 @@ func (h *Media) upload(w http.ResponseWriter, r *http.Request) {
 		mediaRetry(w, 429, "rate_limited", "too many messages", wait)
 		return
 	}
-	if err = h.Messages.CanRead(ctx, repository.SendPrincipal{Kind: "human", ID: user.AutheliaSub}, fields.channel); err != nil {
+	if err := h.Messages.CanRead(ctx, repository.SendPrincipal{Kind: "human", ID: user.AutheliaSub}, fields.channel); err != nil {
 		conversationError(w, err)
 		return
 	}
