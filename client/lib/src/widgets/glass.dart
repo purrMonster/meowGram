@@ -1,5 +1,5 @@
 import 'dart:math';
-import 'dart:ui';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -38,17 +38,21 @@ class GlassPanel extends StatelessWidget {
       ),
       child: Material(type: MaterialType.transparency, child: child),
     );
-    return CustomPaint(
-      painter: hasShadow ? _ShadowPainter(chat.shadow, radius) : null,
-      child: ClipRRect(
-        borderRadius: corners,
-        child: solid
-            ? content
-            : BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                child: content,
-              ),
-      ),
+    final panel = ClipRRect(
+      borderRadius: corners,
+      child: solid
+          ? content
+          : BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+              child: content,
+            ),
+    );
+    if (!hasShadow) return panel;
+    return StillPaint(
+      painter: _ShadowPainter(chat.shadow, radius),
+      margin: _ShadowPainter.reach,
+      scale: MediaQuery.devicePixelRatioOf(context),
+      child: panel,
     );
   }
 }
@@ -60,6 +64,9 @@ class _ShadowPainter extends CustomPainter {
 
   const _ShadowPainter(this.color, this.radius);
 
+  /// How far outside the panel it paints.
+  static const double reach = 48;
+
   @override
   void paint(Canvas canvas, Size size) {
     final panel =
@@ -69,7 +76,7 @@ class _ShadowPainter extends CustomPainter {
       ..clipPath(
         Path()
           ..fillType = PathFillType.evenOdd
-          ..addRect(panel.outerRect.inflate(48))
+          ..addRect(panel.outerRect.inflate(reach))
           ..addRRect(panel),
       )
       ..drawRRect(
@@ -84,6 +91,110 @@ class _ShadowPainter extends CustomPainter {
   @override
   bool shouldRepaint(_ShadowPainter old) =>
       old.color != color || old.radius != radius;
+}
+
+/// Paints once, then shows a copy. For what is costly to paint and rarely
+/// changes. In a browser every frame draws the whole page again, and a
+/// [RepaintBoundary] doesn't avoid that.
+class StillPaint extends StatefulWidget {
+  final CustomPainter painter;
+
+  /// How far outside its own size [painter] paints.
+  final double margin;
+
+  /// Pixels of the copy for each logical one. Soft light needs no more than 1.
+  final double scale;
+  final bool isWeb;
+  final Widget? child;
+
+  const StillPaint({
+    super.key,
+    required this.painter,
+    this.margin = 0,
+    this.scale = 1,
+    this.isWeb = kIsWeb,
+    this.child,
+  });
+
+  @override
+  State<StillPaint> createState() => _StillPaintState();
+}
+
+class _StillPaintState extends State<StillPaint> {
+  ui.Image? _copy;
+  Size? _size;
+
+  ui.Image _copyFor(Size size) {
+    if (_copy != null && _size == size) return _copy!;
+    _forget();
+    final area = (Offset.zero & size).inflate(widget.margin);
+    final recorder = ui.PictureRecorder();
+    widget.painter.paint(
+      Canvas(recorder)
+        ..scale(widget.scale)
+        ..translate(-area.left, -area.top),
+      size,
+    );
+    final picture = recorder.endRecording();
+    _size = size;
+    _copy = picture.toImageSync(
+      (area.width * widget.scale).ceil(),
+      (area.height * widget.scale).ceil(),
+    );
+    picture.dispose();
+    return _copy!;
+  }
+
+  void _forget() {
+    _copy?.dispose();
+    _copy = null;
+  }
+
+  @override
+  void didUpdateWidget(StillPaint old) {
+    super.didUpdateWidget(old);
+    if (_changed(old, widget)) _forget();
+  }
+
+  static bool _changed(StillPaint old, StillPaint now) =>
+      old.scale != now.scale ||
+      old.margin != now.margin ||
+      now.painter.shouldRepaint(old.painter);
+
+  @override
+  void dispose() {
+    _forget();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        painter: widget.isWeb ? _CopyPainter(this, widget) : widget.painter,
+        child: widget.child,
+      );
+}
+
+class _CopyPainter extends CustomPainter {
+  final _StillPaintState state;
+  final StillPaint widget;
+
+  const _CopyPainter(this.state, this.widget);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final area = (Offset.zero & size).inflate(widget.margin);
+    canvas.drawImageRect(
+      state._copyFor(size),
+      Offset.zero & (area.size * widget.scale),
+      area,
+      Paint()..filterQuality = FilterQuality.low,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CopyPainter old) =>
+      old.state != state || _StillPaintState._changed(old.widget, widget);
 }
 
 /// Dark clock and icons on a light page, and the other way round. On the web
@@ -123,9 +234,7 @@ class AmbientLight extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           RepaintBoundary(
-            child: CustomPaint(
-              painter: _LightPainter(surface, top, bottom),
-            ),
+            child: StillPaint(painter: _LightPainter(surface, top, bottom)),
           ),
           child,
         ],

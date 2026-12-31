@@ -107,6 +107,10 @@ class _ChatInputBarState extends State<ChatInputBar> {
                 autofocus: widget.autofocus,
                 minLines: 1,
                 maxLines: 5,
+                // Blinks without fading. The fade iPhones have draws a new
+                // frame all the time while the box is open, and in a browser
+                // each one is the whole page.
+                cursorOpacityAnimates: false,
                 textCapitalization: TextCapitalization.sentences,
                 textInputAction: TextInputAction.send,
                 onSubmitted: (_) => _submit(),
