@@ -1974,3 +1974,27 @@ first name; this table translates it.
 the owner pushes the new tags (GitHub refuses that from a workflow, because the old commits hold other
 workflow files), then starts the workflow "Rename old versions", first as a plan and then with the box
 ticked. After that, delete `rename-versions.yml` and `deploy/scripts/rename_versions.py`.
+
+## 21. Smoother on iPhones (2026-12-31)
+
+**What:** the owner reported that the web app is laggy on iPhones, also before the redesign (§19).
+In a browser every frame draws the whole page again, at three pixels to the point. Measured with the
+real chat screen in Safari's engine (WebKitGTK 2.52, iPhone-sized, drawing on the processor):
+
+| | Before the redesign | 0.3.3 | Now |
+|---|---|---|---|
+| Time for one frame while scrolling | 27 ms | 80 ms | 34 ms |
+| Frames in about 2.5 s with the cursor waiting in the message box | 90 | 30 (all it could draw) | 5 |
+
+- The iPhone cursor fades, which draws frames without a pause for as long as the message box is open.
+  It now blinks without fading, on every platform (`cursorOpacityAnimates: false`).
+- The light behind a page and the shadows of the bars are painted once and then copied (`StillPaint`
+  in `glass.dart`, browsers only). That looks the same: no pixel is off by more than 4 of 255.
+- `test/smooth_test.dart` checks these.
+
+**The blur behind the floating bars** was most of what remained. The owner chose on 2026-12-31 to
+remove it in phone browsers, where the bars are now nearly solid (93%). Computers and the installed
+apps keep it. With the
+blur, a frame while scrolling still took 67 ms.
+
+**Not checked:** a real iPhone. The times above compare versions; they are not an iPhone's times.
