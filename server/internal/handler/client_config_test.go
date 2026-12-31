@@ -59,7 +59,7 @@ func TestClientConfigExposesOnlyPublicSignInSettings(t *testing.T) {
 
 func TestClientConfigOffersMediaOnlyWhenOn(t *testing.T) {
 	cfg := &config.Config{Media: config.Media{APIURL: "https://immich.example.home.arpa/api", KeyFile: "/run/secrets/immich", ImageMaxBytes: 5, VideoMaxBytes: 9}}
-	for on, want := range map[bool]string{false: "", true: `{"path":"/api/media","image_max_bytes":5,"video_max_bytes":9}`} {
+	for on, want := range map[bool]string{false: "", true: `{"path":"/api/media","image_max_bytes":5,"video_max_bytes":9,"share_key_path":"/api/share-key"}`} {
 		cfg.Media.Enabled = on
 		res := httptest.NewRecorder()
 		ClientConfigHandler(cfg).ServeHTTP(res, httptest.NewRequest("GET", ClientConfigPath, nil))

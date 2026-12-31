@@ -45,6 +45,8 @@ type ClientMediaConfig struct {
 	Path          string `json:"path"`
 	ImageMaxBytes int64  `json:"image_max_bytes"`
 	VideoMaxBytes int64  `json:"video_max_bytes"`
+	// Where the app makes the key for the iPhone Shortcut. Absent on older servers.
+	ShareKeyPath string `json:"share_key_path"`
 }
 
 // ClientConfigHandler serves the server's sign-in and endpoint settings, so the
@@ -52,7 +54,7 @@ type ClientMediaConfig struct {
 func ClientConfigHandler(cfg *config.Config) http.HandlerFunc {
 	var media *ClientMediaConfig
 	if cfg.Media.Enabled {
-		media = &ClientMediaConfig{Path: MediaPath, ImageMaxBytes: cfg.Media.ImageMaxBytes, VideoMaxBytes: cfg.Media.VideoMaxBytes}
+		media = &ClientMediaConfig{Path: MediaPath, ImageMaxBytes: cfg.Media.ImageMaxBytes, VideoMaxBytes: cfg.Media.VideoMaxBytes, ShareKeyPath: ShareKeyPath}
 	}
 	var alerts string
 	if cfg.Ntfy.Enabled {

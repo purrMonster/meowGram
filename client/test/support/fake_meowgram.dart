@@ -57,6 +57,10 @@ class FakeMeowGram {
   int testAlertStatus = 204;
   int testAlerts = 0;
 
+  /// The setup code for the iPhone Shortcut, as the server keeps it.
+  int shareKeys = 0;
+  bool hasShareKey = false;
+
   /// Stored files by media id, and what they were sent with.
   final Map<String, List<int>> files = {};
   final Map<String, Map<String, dynamic>> _byUploadKey = {};
@@ -114,11 +118,13 @@ class FakeMeowGram {
             'path': '/api/media',
             'image_max_bytes': 5000,
             'video_max_bytes': 9000,
+            'share_key_path': '/api/share-key',
           },
       });
     }
     if (path[1] == 'media') return _media(r);
     if (path[1] == 'alerts') return _alerts(r);
+    if (path[1] == 'share-key') return _shareKey(r);
     if (path.last == 'sync') return _sync(r.url.queryParameters);
     if (!hasGroups) return http.Response('', 404);
     if (path[1] == 'principals') {
@@ -202,6 +208,23 @@ class FakeMeowGram {
         readable[id] = c.copyWith(unreadCount: 0);
     }
     return http.Response('', 204);
+  }
+
+  http.Response _shareKey(http.Request r) {
+    switch (r.method) {
+      case 'POST':
+        hasShareKey = true;
+        return _json({'key': 'mgs_example${++shareKeys}'}, 201);
+      case 'DELETE':
+        hasShareKey = false;
+        return http.Response('', 204);
+    }
+    if (!hasShareKey) return _json({'error': 'no_key'}, 404);
+    return _json({
+      'created_at': '2030-01-01T12:00:00Z',
+      'expires_at': '2031-01-01T12:00:00Z',
+      'last_used_at': null,
+    });
   }
 
   http.Response _alerts(http.Request r) {

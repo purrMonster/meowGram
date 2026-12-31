@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:meowgram_client/src/auth/auth_controller.dart';
@@ -12,11 +13,13 @@ import 'package:meowgram_client/src/push/web_push_platform.dart';
 import 'package:meowgram_client/src/screens/alerts_screen.dart';
 import 'package:meowgram_client/src/screens/chat_screen.dart';
 import 'package:meowgram_client/src/screens/new_chat_screen.dart';
+import 'package:meowgram_client/src/screens/share_menu_screen.dart';
 import 'package:meowgram_client/src/screens/web_push_screen.dart';
 import 'package:meowgram_client/src/services/alerts_api.dart';
 import 'package:meowgram_client/src/services/chat_websocket_service.dart';
 import 'package:meowgram_client/src/services/conversations_controller.dart';
 import 'package:meowgram_client/src/services/notification_service.dart';
+import 'package:meowgram_client/src/services/share_key_api.dart';
 import 'package:meowgram_client/src/storage/account_store.dart';
 import 'package:meowgram_client/src/storage/local_message_repository.dart';
 import 'package:meowgram_client/src/theme/cats.dart';
@@ -318,6 +321,23 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
         ),
       );
 
+  /// Shortcuts exist on Apple's devices only. An iPad's browser says it is a Mac.
+  bool get _hasShortcuts =>
+      _media.settings?.shareKeyPath != null &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
+
+  Future<void> _openShareMenu() => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ShareMenuScreen(
+            api: ShareKeyApi(
+              path: _media.settings!.shareKeyPath!,
+              tokenProvider: () => widget.authController.accessToken,
+            ),
+          ),
+        ),
+      );
+
   Widget _sidebar({required bool isPage}) => ListenableBuilder(
         listenable: Listenable.merge([_conversations, _media]),
         builder: (context, _) => CatCoats(
@@ -334,6 +354,7 @@ class _ResponsiveLayoutState extends State<ResponsiveLayout>
             onAlerts: _media.alertsPath == null && _webPush == null
                 ? null
                 : _openAlerts,
+            onShareMenu: _hasShortcuts ? _openShareMenu : null,
             onLogoutPressed: _logout,
           ),
         ),

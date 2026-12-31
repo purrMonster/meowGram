@@ -44,10 +44,14 @@ class MediaSettings {
   final int imageMaxBytes;
   final int videoMaxBytes;
 
+  /// Where the key for the iPhone Shortcut is made. Null on older servers.
+  final String? shareKeyPath;
+
   const MediaSettings({
     required this.path,
     required this.imageMaxBytes,
     required this.videoMaxBytes,
+    this.shareKeyPath,
   });
 
   static MediaSettings? fromJson(Object? json) => switch (json) {
@@ -57,7 +61,15 @@ class MediaSettings {
           'video_max_bytes': final int video,
         }
             when path.startsWith('/') =>
-          MediaSettings(path: path, imageMaxBytes: image, videoMaxBytes: video),
+          MediaSettings(
+            path: path,
+            imageMaxBytes: image,
+            videoMaxBytes: video,
+            shareKeyPath: switch (json['share_key_path']) {
+              final String share when share.startsWith('/') => share,
+              _ => null,
+            },
+          ),
         _ => null,
       };
 }

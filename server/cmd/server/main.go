@@ -218,6 +218,8 @@ func main() {
 		// One screen of photos would use up the API budget, so reading has its own.
 		mediaBudget := middleware.UserRateLimit(ratelimit.New(cfg.RateLimits.MediaPerMinute, cfg.RateLimits.MediaBurst))
 		media.Register(mux, authMiddleware, func(next http.Handler) http.Handler { return verifyIdentity(mediaBudget(next)) })
+		share := &handler.Share{Keys: repository.NewShareKeyRepository(db), Chats: conversations, Media: media, Logger: logger}
+		share.Register(mux, authMiddleware, userBudget)
 	}
 
 	// Global Middleware chain: RequestLogger -> CORS -> Mux

@@ -21,6 +21,8 @@ the message, not the uploader.
 The type is decided from the file's first bytes, not its name. HEIC and .mov are
 accepted.
 
+The iPhone Shortcut posts through [`/api/share`](share-shortcut.md) instead.
+
 ## Reading
 
 `GET /api/media/{id}/{thumbnail|preview|original|video}`. The server checks on
