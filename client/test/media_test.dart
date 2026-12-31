@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +31,14 @@ XFile picked(Uint8List bytes) => XFile.fromData(
       length: bytes.length,
       lastModified: DateTime.utc(2026),
     );
+
+Future<Uint8List> picture(int width, int height) async {
+  final recorder = ui.PictureRecorder();
+  Canvas(recorder).drawColor(Colors.teal, BlendMode.src);
+  final image = await recorder.endRecording().toImage(width, height);
+  final data = await image.toByteData(format: ui.ImageByteFormat.png);
+  return data!.buffer.asUint8List();
+}
 
 class FakePicker extends Fake implements ImagePicker {
   List<XFile> files = [];
@@ -280,5 +289,87 @@ void main() {
     expect(find.textContaining('Deleted from the photo library'), findsOneWidget);
     expect(find.text('Try again'), findsNothing);
     await app.close(tester);
+  });
+
+  group('photos stay sharp', () {
+    /// Decoding needs real time, which widget tests otherwise stop.
+    Future<void> decode(WidgetTester tester) async {
+      for (var i = 0; i < 8; i++) {
+        await tester.runAsync(settle);
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+    }
+
+    ui.Image shown(WidgetTester tester, Type within) => tester
+        .widget<RawImage>(
+          find.descendant(
+            of: find.byType(within),
+            matching: find.byType(RawImage),
+          ),
+        )
+        .image!;
+
+    /// Stored like Immich does: small forms, and the untouched original.
+    Future<ChatApp> openChat(
+      WidgetTester tester, {
+      required (int, int) preview,
+      required List<int> original,
+    }) async {
+      server.messages.add(photo(1).toJson());
+      await tester.runAsync(() async {
+        server.files['photo-1'] = await picture(preview.$1, preview.$2);
+      });
+      server.files['photo-1/original'] = original;
+      final app = await ChatApp.create(server: server);
+      await app.pump(tester);
+      await decode(tester);
+      return app;
+    }
+
+    for (final (width, height) in [(1920, 1080), (1080, 1920), (3000, 600)]) {
+      testWidgets('a ${width}x$height photo fills its tile', (tester) async {
+        final app = await openChat(
+          tester,
+          preview: (width, height),
+          original: png,
+        );
+        final side = tester.getSize(find.byType(MediaTile)).shortestSide;
+        final image = shown(tester, MediaTile);
+        // Fewer pixels than the tile would be stretched, more waste memory.
+        expect([image.width, image.height].reduce((a, b) => a < b ? a : b), side);
+        expect(
+          image.width / image.height,
+          moreOrLessEquals(width / height, epsilon: 0.02),
+        );
+        await app.close(tester);
+      });
+    }
+
+    testWidgets('full screen ends with the original', (tester) async {
+      final large = (await tester.runAsync(() => picture(5000, 2500)))!;
+      final app =
+          await openChat(tester, preview: (1920, 960), original: large);
+      expect(server.calls.where((c) => c.endsWith(' original')), isEmpty);
+      await tester.tap(find.byType(MediaTile));
+      await decode(tester);
+      final image = shown(tester, MediaViewerScreen);
+      // As much of it as phones can draw.
+      expect((image.width, image.height), (4096, 2048));
+      await app.close(tester);
+    });
+
+    testWidgets('full screen keeps the preview if it must', (tester) async {
+      final app = await openChat(
+        tester,
+        preview: (1920, 960),
+        original: ftyp('heic'), // Not every browser reads these.
+      );
+      await tester.tap(find.byType(MediaTile));
+      await decode(tester);
+      expect(server.calls.where((c) => c.endsWith(' original')), hasLength(1));
+      expect(shown(tester, MediaViewerScreen).width, 1920);
+      expect(find.textContaining('Can’t show'), findsNothing);
+      await app.close(tester);
+    });
   });
 }
