@@ -7,9 +7,10 @@ iPhones only take signed files, and only a Mac can sign one:
     shortcuts sign --mode anyone --input /tmp/unsigned.shortcut \
         --output client/web/send-to-meowgram.shortcut
 
-The file holds no address and no key: iOS asks for the setup code, which is
-"<server address>#<key>", when the Shortcut is added. The server side is
-server/internal/handler/share.go.
+The file holds no address and no key: each person pastes their setup code, which
+is "<server address>#<key>", into its text box. Apple's import questions would ask
+for it, but on macOS 27 that dialog came back for ever (2026-12-31). The server
+side is server/internal/handler/share.go.
 """
 import plistlib
 import sys
@@ -90,7 +91,16 @@ def stop_without(name, answer):
     do("conditional", GroupingIdentifier=group, WFControlFlowMode=2)
 
 
-do("gettext", "Setup code", WFTextActionText="")
+do("comment", WFCommentActionText="Replace the text in the box below with your setup code "
+   "from meowGram, then close this. Nothing else needs changing.")
+do("gettext", "Setup code", WFTextActionText="Paste your setup code here")
+do("conditional", GroupingIdentifier=uid("if set up"), WFControlFlowMode=0, WFCondition=999,
+   WFConditionalActionString="#", WFInput={"Type": "Variable", "Variable": attach(output("Setup code"))})
+do("alert", WFAlertActionTitle="Not set up yet", WFAlertActionCancelButtonShown=False,
+   WFAlertActionMessage="Open the Shortcuts app, edit Send to meowGram and paste your setup "
+   "code into the text box at the top.")
+do("exit")
+do("conditional", GroupingIdentifier=uid("if set up"), WFControlFlowMode=2)
 do("text.split", "Code parts", text=attach(output("Setup code")),
    WFTextSeparator="Custom", WFTextCustomSeparator="#")
 do("getitemfromlist", "Address", WFInput=attach(output("Code parts")), WFItemSpecifier="First Item")
@@ -118,10 +128,7 @@ do("notification", WFNotificationActionTitle="meowGram", WFNotificationActionSou
 WORKFLOW = {
     "WFWorkflowName": "Send to meowGram",
     "WFWorkflowActions": ACTIONS,
-    "WFWorkflowImportQuestions": [{
-        "ActionIndex": 0, "Category": "Parameter", "ParameterKey": "WFTextActionText",
-        "Text": "Paste the setup code from meowGram", "DefaultValue": "",
-    }],
+    "WFWorkflowImportQuestions": [],
     # In the share menu, for photos and videos only.
     "WFWorkflowTypes": ["ActionExtension"],
     "WFWorkflowInputContentItemClasses": ["WFImageContentItem", "WFAVAssetContentItem"],

@@ -12,8 +12,11 @@ share icon next to your name). It shows on Apple devices, when the server has
 photos switched on.
 
 1. **Make a code** and copy it.
-2. **Get the Shortcut**, open the downloaded file, tap Set Up Shortcut, paste the code.
-3. In Photos: Share, **Send to meowGram**, pick a chat. Allow the two questions the
+2. **Get the Shortcut**, open the downloaded file, tap Add Shortcut.
+3. In Shortcuts, tap the three dots on it and replace the text in the box at the top
+   with the code. (Apple's import questions could ask for it, but on macOS 27 that
+   dialog came back for ever.)
+4. In Photos: Share, **Send to meowGram**, pick a chat. Allow the two questions the
    first time.
 
 ## The key

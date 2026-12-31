@@ -57,6 +57,7 @@ void main() {
     expect(copied, '$origin#mgs_example1');
     expect(find.text('$origin/send-to-meowgram.shortcut'), findsOneWidget);
     expect(find.text('Get the Shortcut'), findsOneWidget);
+    expect(find.text('Paste the code into it'), findsOneWidget);
   });
 
   testWidgets('a code is never shown again, and can be turned off',

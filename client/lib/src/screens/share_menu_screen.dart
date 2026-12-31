@@ -210,8 +210,8 @@ class _ShareMenuScreenState extends State<ShareMenuScreen> {
         Text('Add the Shortcut', style: text.titleMedium),
         const SizedBox(height: 4),
         Text(
-          'Safari downloads a small file. Open it from Safari’s downloads, tap '
-          'Set Up Shortcut and paste the code.',
+          'Safari downloads a small file. Open it from Safari’s downloads and '
+          'tap Add Shortcut.',
           style: muted,
         ),
         const SizedBox(height: 12),
@@ -227,6 +227,15 @@ class _ShareMenuScreenState extends State<ShareMenuScreen> {
           label: 'Address',
           value: '${ShareKeyApi.shortcutFile}',
           onCopy: () => _copy('Address', '${ShareKeyApi.shortcutFile}'),
+        ),
+        const SizedBox(height: 32),
+        Text('Paste the code into it', style: text.titleMedium),
+        const SizedBox(height: 4),
+        Text(
+          'In the Shortcuts app, tap the three dots on Send to meowGram. '
+          'Replace the text in the box at the top with your code, then close '
+          'it.',
+          style: muted,
         ),
         const SizedBox(height: 32),
         Text('Share a photo', style: text.titleMedium),
