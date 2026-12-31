@@ -7,6 +7,12 @@ import 'package:flutter/services.dart';
 import 'package:meowgram_client/src/theme/app_theme.dart';
 import 'package:meowgram_client/src/theme/cats.dart';
 
+/// Phones' browsers, where a blur costs about as much as the rest of the page.
+bool get isPhoneBrowser =>
+    kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.android);
+
 /// A bar or button that floats over what scrolls behind it. Solid for people
 /// who asked their device for more contrast. Never used for messages.
 class GlassPanel extends StatelessWidget {
@@ -14,12 +20,18 @@ class GlassPanel extends StatelessWidget {
 
   /// Off inside an app bar, which would cut the shadow off.
   final bool hasShadow;
+
+  /// Whether what is behind it is blurred. Without that the glass is nearly
+  /// solid, so that text behind it doesn't disturb. Null: not on
+  /// [isPhoneBrowser].
+  final bool? isBlurred;
   final Widget child;
 
   const GlassPanel({
     super.key,
     required this.radius,
     this.hasShadow = true,
+    this.isBlurred,
     required this.child,
   });
 
@@ -27,10 +39,15 @@ class GlassPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final chat = ChatColors.of(context);
     final solid = MediaQuery.highContrastOf(context);
+    final blurred = !solid && (isBlurred ?? !isPhoneBrowser);
     final corners = BorderRadius.circular(radius);
     final content = DecoratedBox(
       decoration: BoxDecoration(
-        color: solid ? Theme.of(context).colorScheme.surface : chat.glass,
+        color: solid
+            ? Theme.of(context).colorScheme.surface
+            : blurred
+                ? chat.glass
+                : chat.glass.withValues(alpha: 0.93),
         borderRadius: corners,
         border: Border.all(
           color: solid ? Theme.of(context).colorScheme.outline : chat.glassEdge,
@@ -40,12 +57,12 @@ class GlassPanel extends StatelessWidget {
     );
     final panel = ClipRRect(
       borderRadius: corners,
-      child: solid
-          ? content
-          : BackdropFilter(
+      child: blurred
+          ? BackdropFilter(
               filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
               child: content,
-            ),
+            )
+          : content,
     );
     if (!hasShadow) return panel;
     return StillPaint(

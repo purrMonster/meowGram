@@ -28,7 +28,8 @@ holds all of it. Screens take colours, sizes and shapes from there.
 - **Light:** two soft glows of the chat's cats behind the messages. How strong depends on the
   colour: text on it keeps a contrast of 4.5 to 1.
 - **Glass:** only for what floats over scrolling content: the bar, the message box, the column on
-  computers, round buttons. Never for messages. Solid for people who ask for more contrast.
+  computers, round buttons. Never for messages. Solid for people who ask for more
+  contrast, and nearly solid without a blur in phone browsers, where the blur made the app lag.
 - **Colour:** one accent, violet, for what can be tapped and for your own messages.
 - **Type:** Figtree, and Gabarito for the few big titles (both SIL Open Font License), bundled.
   17 for messages, at least 13 elsewhere.

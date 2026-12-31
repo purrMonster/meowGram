@@ -58,6 +58,35 @@ void main() {
     expect(frames, lessThan(5));
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  testWidgets('without a blur, the glass is nearly solid', (tester) async {
+    Future<double> opacity({bool? isBlurred}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: GlassPanel(
+            radius: 20,
+            isBlurred: isBlurred,
+            child: const SizedBox.square(dimension: 60),
+          ),
+        ),
+      );
+      final box = tester.widget<DecoratedBox>(
+        find
+            .descendant(
+              of: find.byType(GlassPanel),
+              matching: find.byType(DecoratedBox),
+            )
+            .first,
+      );
+      return (box.decoration as BoxDecoration).color!.a;
+    }
+
+    expect(await opacity(), lessThan(0.7));
+    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(await opacity(isBlurred: false), greaterThan(0.9));
+    expect(find.byType(BackdropFilter), findsNothing);
+  });
+
   group('StillPaint', () {
     final painted = <Size>[];
     setUp(painted.clear);
