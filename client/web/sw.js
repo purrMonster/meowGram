@@ -143,8 +143,8 @@ self.addEventListener('fetch', (event) => {
 });
 
 // ── Web Push (runbook: "Web Push") ───────────────────────────────────────────
-// The server sends the same words every alert uses, and the chat's id so a tap
-// can open it. The payload is encrypted for this device; the push service never
+// The server sends who wrote, the start of the message, and the chat's id so a
+// tap can open it. The payload is encrypted for this device; the push service never
 // sees it. Anything unexpected still shows the plain alert: iOS ends a Home
 // Screen app's push subscription after pushes that show nothing.
 self.addEventListener('push', (event) => {

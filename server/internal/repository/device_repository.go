@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -90,6 +91,36 @@ func (r *DeviceRepository) MayAlert(ctx context.Context, channel *string, exclud
 	err := r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM users u WHERE u.authelia_sub=$3
  AND `+fmt.Sprintf(humanMayBeAlerted+hasUnread, "u.authelia_sub")+`)`, channel, excludeSub, sub).Scan(&allowed)
 	return allowed, err
+}
+
+// AlertPreview is the message an alert may quote.
+type AlertPreview struct {
+	Sender string
+	Chat   string // the group's name; empty when it has none, and for the lounge
+	Text   string // at most the first previewSource characters
+}
+
+// previewSource bounds what is read of a long message; alerts show far less.
+const previewSource = 600
+
+// AlertPreview is MayAlert that also returns the newest message sub has not read
+// in channel, never their own. One query decides and reads, so an alert cannot
+// quote a chat its reader has just left. ok is false when sub must not be alerted.
+func (r *DeviceRepository) AlertPreview(ctx context.Context, channel *string, excludeSub, sub string) (preview AlertPreview, ok bool, err error) {
+	err = r.db.QueryRowContext(ctx, `SELECT coalesce(w.username,b.username,''),coalesce(c.name,''),left(m.text_content,$4)
+ FROM users u
+ JOIN messages m ON (m.channel_id=$1::uuid OR ($1::uuid IS NULL AND m.channel_id IS NULL)) AND m.sender_id IS DISTINCT FROM u.authelia_sub
+ LEFT JOIN conversation_user_state r ON r.user_sub=u.authelia_sub AND r.channel_id IS NOT DISTINCT FROM $1::uuid
+ LEFT JOIN users w ON w.authelia_sub=m.sender_id
+ LEFT JOIN bot_principals b ON b.id=m.bot_principal_id
+ LEFT JOIN conversations c ON c.id=m.channel_id
+ WHERE u.authelia_sub=$3 AND (r.read_at IS NULL OR (m.created_at,m.id)>(r.read_at,r.read_message_id))
+ AND `+fmt.Sprintf(humanMayBeAlerted, "u.authelia_sub")+`
+ ORDER BY m.created_at DESC,m.id DESC LIMIT 1`, channel, excludeSub, sub, previewSource).Scan(&preview.Sender, &preview.Chat, &preview.Text)
+	if errors.Is(err, sql.ErrNoRows) {
+		return AlertPreview{}, false, nil
+	}
+	return preview, err == nil, err
 }
 func (r *DeviceRepository) DeleteInvalid(ctx context.Context, token string) error {
 	_, err := r.db.ExecContext(ctx, `DELETE FROM push_devices WHERE token=$1`, token)

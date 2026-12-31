@@ -8,10 +8,17 @@ store, Firebase project or Google account is involved. Off by default.
   after the message, current members who have it unread, have not muted the chat
   and did not write it, combined for `PUSH_COALESCE_INTERVAL`. Each person can
   have up to 10 devices; the oldest goes first.
-- **What it says:** "meowGram" and "New message", like every provider. It also
-  carries the conversation's id (empty for the lounge), so a tap opens that chat.
-  The payload is encrypted for the device, so the push service (Apple, Google,
-  Mozilla, Microsoft) sees only that an alert was sent, its size and time.
+- **What it says:** since 0.3.4, who wrote and the start of the message, up to 160
+  characters on one line. The title adds the group's name or "Lounge"; a private chat
+  has only the sender. Each person sees the newest message they haven't read, never
+  their own, so a burst shows the last one. A photo or video says "📷 Photo" or
+  "🎬 Video" and its caption. It also carries the conversation's id (empty for the
+  lounge), so a tap opens that chat. Until 0.3.3 it said only "New message".
+- **Who can read it:** the payload is encrypted for the device, so the push service
+  (Apple, Google, Mozilla, Microsoft) sees only that an alert was sent, its size and
+  time. Whoever holds the phone can read it on the lock screen, bot messages included.
+  An alert already on a phone stays there after the person leaves the chat. ntfy and
+  Firebase alerts still say only "New message", because those services could read more.
 - **Where it goes:** only to the push services of the browsers people use
   (`*.push.apple.com`, `fcm.googleapis.com`, Mozilla's, `*.notify.windows.com`),
   over https. Any other endpoint is refused at registration and again before

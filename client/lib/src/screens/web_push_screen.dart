@@ -39,8 +39,9 @@ class WebPushScreen extends StatelessWidget {
                 children: [
                   Text(
                     'Get a notification on this device when someone writes to '
-                    'you and you haven’t read it. It never says who wrote, or '
-                    'what. Tapping it opens the chat.',
+                    'you and you haven’t read it. It shows who wrote and the '
+                    'start of the message, also on the lock screen. Tapping '
+                    'it opens the chat.',
                     style: text.bodyLarge,
                   ),
                   const SizedBox(height: 28),

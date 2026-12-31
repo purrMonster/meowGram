@@ -3,10 +3,10 @@
 // server's own, so no Google account or app store is involved. It is off unless
 // configured.
 //
-// An alert says what every other provider says ("meowGram", "New message") and
-// carries one more thing: the conversation's id, so tapping it opens that chat.
-// Web Push payloads are encrypted for the device (RFC 8291), so the push service
-// (Apple, Google, Mozilla) sees only that an alert was sent, not the id.
+// Unlike every other provider, an alert says who wrote and the start of what they
+// wrote, and carries the conversation's id, so tapping it opens that chat. Web
+// Push payloads are encrypted for the device (RFC 8291), so the push service
+// (Apple, Google, Mozilla) sees only that an alert was sent, its size and time.
 package webpush
 
 import (
@@ -40,6 +40,9 @@ const (
 	// ttl keeps an alert at the push service while the phone is off for a while,
 	// not for days: an alert from yesterday helps nobody.
 	ttl = 6 * 60 * 60
+	// maxPreview is how many characters of a message an alert shows: about what
+	// fits on a lock screen, and far below the 4 KB a payload may have.
+	maxPreview = 160
 )
 
 // Every error is a fixed string: a wrapped one could contain an endpoint, which
@@ -62,10 +65,11 @@ type Config struct {
 	Timeout time.Duration
 }
 
-// Recipients answers who may be alerted at this moment, exactly as for ntfy.
+// Recipients answers who may be alerted at this moment, exactly as for ntfy, and
+// with which message.
 type Recipients interface {
 	AlertPeople(ctx context.Context, channel *string, excludeSub string) ([]string, error)
-	MayAlert(ctx context.Context, channel *string, excludeSub, sub string) (bool, error)
+	AlertPreview(ctx context.Context, channel *string, excludeSub, sub string) (repository.AlertPreview, bool, error)
 }
 
 // Subscription is one browser's or Home Screen app's address for alerts.
@@ -223,12 +227,42 @@ func readKey(path string) (private, public string, err error) {
 		base64.RawURLEncoding.EncodeToString(ecdhKey.PublicKey().Bytes()), nil
 }
 
-// Payload is what the service worker reads. Title and body are the fixed words
-// every provider uses; Chat is the conversation's id, empty for the lounge.
+// Payload is what the service worker reads and shows as it is. Chat is the
+// conversation's id, empty for the lounge.
 type Payload struct {
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	Chat  string `json:"chat"`
+}
+
+// payloadFor names the sender, and the chat unless it is a group without a name
+// (a private chat, usually), then quotes the message on one line.
+func payloadFor(channel *string, preview repository.AlertPreview) Payload {
+	p := Payload{Title: preview.Sender, Body: shorten(preview.Text)}
+	place := preview.Chat
+	if channel == nil {
+		place = "Lounge"
+	} else {
+		p.Chat = *channel
+	}
+	if p.Title == "" {
+		p.Title = chat.PushTitle
+	}
+	if place != "" {
+		p.Title += " · " + place
+	}
+	if p.Body == "" {
+		p.Body = chat.PushBody
+	}
+	return p
+}
+
+func shorten(text string) string {
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	if len(runes) <= maxPreview {
+		return string(runes)
+	}
+	return strings.TrimSpace(string(runes[:maxPreview-1])) + "…"
 }
 
 // PublishActivity alerts everyone who still has something unread a moment later.
@@ -242,11 +276,6 @@ func (s *Service) PublishActivity(ctx context.Context, activity chat.PushActivit
 	if err != nil {
 		return errLookup
 	}
-	payload := Payload{Title: chat.PushTitle, Body: chat.PushBody}
-	if activity.ChannelID != nil {
-		payload.Chat = *activity.ChannelID
-	}
-	message, _ := json.Marshal(payload)
 	var failure error
 	for _, sub := range people {
 		devices, err := s.devices.ForPerson(ctx, sub)
@@ -255,7 +284,7 @@ func (s *Service) PublishActivity(ctx context.Context, activity chat.PushActivit
 			continue
 		}
 		for _, device := range devices {
-			if err := s.alert(ctx, activity, sub, device, message); err != nil {
+			if err := s.alert(ctx, activity, sub, device); err != nil {
 				failure = err // the other devices still get theirs
 			}
 		}
@@ -263,20 +292,21 @@ func (s *Service) PublishActivity(ctx context.Context, activity chat.PushActivit
 	return failure
 }
 
-func (s *Service) alert(ctx context.Context, activity chat.PushActivity, sub string, device Subscription, message []byte) error {
+func (s *Service) alert(ctx context.Context, activity chat.PushActivity, sub string, device Subscription) error {
 	endpoint, err := url.Parse(device.Endpoint)
 	if err != nil || !s.allowed(endpoint) {
 		_ = s.devices.Forget(ctx, device.Endpoint)
 		return nil
 	}
 	for attempt := 1; ; attempt++ {
-		allowed, err := s.recipients.MayAlert(ctx, activity.ChannelID, activity.ExcludeHuman, sub)
+		preview, allowed, err := s.recipients.AlertPreview(ctx, activity.ChannelID, activity.ExcludeHuman, sub)
 		if err != nil {
 			return errLookup
 		}
 		if !allowed {
 			return nil
 		}
+		message, _ := json.Marshal(payloadFor(activity.ChannelID, preview))
 		retry, wait, err := s.post(ctx, device, message, topic(activity.ChannelID))
 		if err == nil {
 			return nil

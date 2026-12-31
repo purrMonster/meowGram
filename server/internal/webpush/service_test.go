@@ -29,13 +29,14 @@ import (
 	"golang.org/x/crypto/hkdf"
 
 	"meowgram/server/internal/chat"
+	"meowgram/server/internal/repository"
 )
 
 type people []string
 
 func (p people) AlertPeople(context.Context, *string, string) ([]string, error) { return p, nil }
-func (p people) MayAlert(_ context.Context, _ *string, _, sub string) (bool, error) {
-	return slices.Contains(p, sub), nil
+func (p people) AlertPreview(_ context.Context, _ *string, _, sub string) (repository.AlertPreview, bool, error) {
+	return repository.AlertPreview{Sender: "Mochi", Chat: "Nap club", Text: "for " + sub}, slices.Contains(p, sub), nil
 }
 
 type browser struct {
@@ -155,7 +156,7 @@ func setup(t *testing.T, recipients Recipients, devices *store, reply http.Handl
 	return s, calls, server
 }
 
-func TestAlertIsEncryptedForTheDeviceAndNamesOnlyTheChat(t *testing.T) {
+func TestAlertIsEncryptedForTheDeviceAndQuotesTheMessage(t *testing.T) {
 	phone := newBrowser(t)
 	devices := &store{}
 	s, calls, server := setup(t, people{"cat"}, devices, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(201) })
@@ -178,15 +179,69 @@ func TestAlertIsEncryptedForTheDeviceAndNamesOnlyTheChat(t *testing.T) {
 	if topic := got.headers.Get("Topic"); len(topic) == 0 || len(topic) > 32 {
 		t.Fatalf("topic %q", topic)
 	}
-	if bytes.Contains(got.body, []byte(group)) || bytes.Contains(got.body, []byte(chat.PushBody)) {
+	if bytes.Contains(got.body, []byte(group)) || bytes.Contains(got.body, []byte("Mochi")) || bytes.Contains(got.body, []byte("for cat")) {
 		t.Fatal("the push service could read the alert")
 	}
 	var payload Payload
 	if err := json.Unmarshal(phone.decrypt(t, got.body), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload != (Payload{Title: chat.PushTitle, Body: chat.PushBody, Chat: group}) {
+	if payload != (Payload{Title: "Mochi · Nap club", Body: "for cat", Chat: group}) {
 		t.Fatalf("payload %+v", payload)
+	}
+}
+
+func TestEachPersonGetsTheirOwnPreview(t *testing.T) {
+	cat, dog := newBrowser(t), newBrowser(t)
+	devices := &store{}
+	s, calls, server := setup(t, people{"cat", "dog"}, devices, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(201) })
+	devices.devices = map[string][]Subscription{
+		"cat": {cat.subscription(server.URL + "/cat")}, "dog": {dog.subscription(server.URL + "/dog")},
+	}
+	if err := s.PublishActivity(context.Background(), chat.PushActivity{}); err != nil {
+		t.Fatal(err)
+	}
+	for i, phone := range []browser{cat, dog} {
+		var payload Payload
+		_ = json.Unmarshal(phone.decrypt(t, (*calls)[i].body), &payload)
+		if want := "for " + []string{"cat", "dog"}[i]; payload.Body != want {
+			t.Fatalf("got %q want %q", payload.Body, want)
+		}
+	}
+}
+
+func TestPayloadWording(t *testing.T) {
+	group := "8b5c1c1e-0000-4000-8000-000000000001"
+	long := strings.Repeat("🐈", 600)
+	for _, c := range []struct {
+		channel *string
+		preview repository.AlertPreview
+		want    Payload
+	}{
+		{&group, repository.AlertPreview{Sender: "Mochi", Text: "dinner?"}, Payload{"Mochi", "dinner?", group}},
+		{&group, repository.AlertPreview{Sender: "Mochi", Chat: "Nap club", Text: " two\n\nlines "}, Payload{"Mochi · Nap club", "two lines", group}},
+		{nil, repository.AlertPreview{Sender: "Mochi", Text: "📷 Photo"}, Payload{"Mochi · Lounge", "📷 Photo", ""}},
+		{&group, repository.AlertPreview{Sender: "Mochi", Text: long}, Payload{"Mochi", long[:4*(maxPreview-1)] + "…", group}},
+		{&group, repository.AlertPreview{}, Payload{chat.PushTitle, chat.PushBody, group}},
+	} {
+		if got := payloadFor(c.channel, c.preview); got != c.want {
+			t.Errorf("got %+v want %+v", got, c.want)
+		}
+	}
+}
+
+func TestLargestPayloadIsAccepted(t *testing.T) {
+	phone := newBrowser(t)
+	s, calls, server := setup(t, people{}, &store{}, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(201) })
+	// 100 characters is the longest name; these take the most bytes in JSON.
+	name := strings.Repeat("<", 100)
+	group := "8b5c1c1e-0000-4000-8000-000000000001"
+	message, _ := json.Marshal(payloadFor(&group, repository.AlertPreview{Sender: name, Chat: name, Text: strings.Repeat("<", 600)}))
+	if _, _, err := s.post(context.Background(), phone.subscription(server.URL+"/phone"), message, "t"); err != nil || len(*calls) != 1 {
+		t.Fatalf("err %v, calls %d", err, len(*calls))
+	}
+	if size := len((*calls)[0].body); size > 4096 {
+		t.Fatalf("push services refuse bodies over 4096 bytes: %d", size)
 	}
 }
 

@@ -1,7 +1,7 @@
 ---
 project: meowGram
 status: active
-status_reason: 0.3.3 (the redesign, and why a bot was refused) is prepared for tagging; the fleet pins 3.2.0
+status_reason: 0.3.4 (notifications show the message) is prepared for tagging; the fleet pins 0.3.3
 resume_trigger: n/a
 last_activity: 2026-12-28
 last_reviewed: 2026-12-28
@@ -57,6 +57,7 @@ must never be merged (it reuses migration number 000006).
 - 2026-12-24 · v3 is one release with groups, media, alerts and the new look · [release 3](docs/releases/release-3/README.md)
 - 2026-12-24 · Everyone uses iPhones; alerts go through the hosted ntfy.sh · [alerts contract](docs/releases/release-3/alerts-contract.md)
 - 2026-12-29 · Versions restart at 0.x, from 0.3.3 · [runbook §20](runbook.md)
+- 2026-12-31 · Web Push notifications show the sender and the message, for everyone; ntfy and Firebase stay without content · [contract](docs/releases/release-3/web-push-contract.md)
 - 2026-12-28 · A bot may open a private chat with one person and is refused after they leave · [contract](docs/releases/release-3/bot-private-chats.md)
 
 ## How to resume
@@ -78,3 +79,4 @@ must never be merged (it reuses migration number 000006).
 - 2026-12-28 · 3.1.0 release prepared by Claude
 - 2026-12-28 · 3.2.0 (bots write to one person) prepared by Claude
 - 2026-12-29 · versions restart at 0.3.3, prepared by Claude
+- 2026-12-31 · 0.3.4 (notifications show the message) prepared by Claude

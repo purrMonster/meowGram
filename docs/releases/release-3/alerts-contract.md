@@ -9,6 +9,8 @@ redirects and redacted errors still hold.
   HMAC-SHA256(key file, user id). On ntfy.sh whoever knows a topic can read it, so
   it is a password. It is shown only to its owner.
 - An alert says "meowGram: New message", with no name, text, group or link.
+  This stays so on purpose: ntfy.sh could read more. [Web Push](web-push-contract.md)
+  is encrypted for the phone and does show the message, since 0.3.4.
 - It is sent four seconds after the message, to current members who have it unread,
   have not muted the chat and did not write it. Further messages in the same chat
   are combined for `PUSH_COALESCE_INTERVAL`.
