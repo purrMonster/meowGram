@@ -101,6 +101,14 @@ do("alert", WFAlertActionTitle="Not set up yet", WFAlertActionCancelButtonShown=
    "code into the text box at the top.")
 do("exit")
 do("conditional", GroupingIdentifier=uid("if set up"), WFControlFlowMode=2)
+# Without this, a run with nothing to send would still say "Sent".
+do("conditional", GroupingIdentifier=uid("if shared"), WFControlFlowMode=0, WFCondition=101,
+   WFInput={"Type": "Variable", "Variable": attach(SHARED)})
+do("alert", WFAlertActionTitle="Nothing to send", WFAlertActionCancelButtonShown=False,
+   WFAlertActionMessage="In Photos, pick photos or videos, tap Share, then Send to meowGram.")
+do("exit")
+do("conditional", GroupingIdentifier=uid("if shared"), WFControlFlowMode=2)
+
 do("text.split", "Code parts", text=attach(output("Setup code")),
    WFTextSeparator="Custom", WFTextCustomSeparator="#")
 do("getitemfromlist", "Address", WFInput=attach(output("Code parts")), WFItemSpecifier="First Item")
@@ -134,11 +142,6 @@ WORKFLOW = {
     "WFWorkflowInputContentItemClasses": ["WFImageContentItem", "WFAVAssetContentItem"],
     "WFWorkflowOutputContentItemClasses": [],
     "WFWorkflowHasShortcutInputVariables": True,
-    # Opened by itself, it asks for photos.
-    "WFWorkflowNoInputBehavior": {
-        "Name": "WFWorkflowNoInputBehaviorAskForInput",
-        "Parameters": {"ItemClass": "WFImageContentItem"},
-    },
     "WFWorkflowIcon": {"WFWorkflowIconStartColor": 2071128575, "WFWorkflowIconGlyphNumber": 59511},
     "WFWorkflowClientVersion": "2607.0.3",
     "WFWorkflowMinimumClientVersion": 900,
