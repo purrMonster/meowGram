@@ -200,6 +200,9 @@ func (h *Media) post(ctx context.Context, w http.ResponseWriter, r *http.Request
 		// That can end the request's context too, so look at it first.
 		gone := r.Context().Err() != nil
 		body.stop()
+		// Go cancels everything on a connection whose read deadline has passed, so
+		// the next request on this one would fail.
+		w.Header().Set("Connection", "close")
 		h.uploadError(w, err, gone)
 		return
 	}
