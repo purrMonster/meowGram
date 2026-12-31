@@ -1974,3 +1974,24 @@ first name; this table translates it.
 the owner pushes the new tags (GitHub refuses that from a workflow, because the old commits hold other
 workflow files), then starts the workflow "Rename old versions", first as a plan and then with the box
 ticked. After that, delete `rename-versions.yml` and `deploy/scripts/rename_versions.py`.
+
+## 21. Notifications show the message (0.3.4, 2026-12-31)
+
+**What:** Web Push notifications name the sender and show the start of the message, for everyone
+(owner, 2026-12-31: "for now all users message content"). The wording is in the
+[Web Push contract](docs/releases/release-3/web-push-contract.md). No schema change (still 12), no
+new setting.
+
+**Decided:**
+
+- Only Web Push: its payload is encrypted for the phone. ntfy and Firebase alerts still say "New
+  message", because those services could read the rest.
+- There is no switch per person. Muting a chat, or turning notifications off on a device, works as
+  before.
+- One query picks the message and checks that the person may read it (`AlertPreview`), again before
+  every attempt, so an alert can't quote a chat someone has just left.
+
+**Not checked:** a real iPhone.
+
+**Where we stopped / next step:** the owner merges and tags `v0.3.4`, then pins it in the fleet.
+0.3.3 and 0.3.4 can replace each other freely.

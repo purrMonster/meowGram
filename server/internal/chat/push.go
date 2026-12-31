@@ -10,9 +10,10 @@ import (
 )
 
 const (
-	// PushTitle and PushBody are the whole visible alert, for every conversation
-	// and provider: no text, sender, group name, id or member count. Web Push alone
-	// adds the conversation's id, encrypted for the device, so a tap opens it.
+	// PushTitle and PushBody are the whole visible alert, for every conversation:
+	// no text, sender, group name, id or member count. Web Push alone says more
+	// (who wrote, what, and where), because its payload is encrypted for the
+	// device; ntfy.sh and Google could read what the other providers send.
 	PushTitle = "meowGram"
 	PushBody  = "New message"
 
@@ -25,8 +26,8 @@ const (
 )
 
 // PushActivity says that something new was sent. It is for choosing recipients
-// only: a provider must not put any of it in an alert, except Web Push, whose
-// payload is encrypted for the device and carries ChannelID to open the chat.
+// only: a provider must not put any of it in an alert, except Web Push (see
+// PushTitle), which carries ChannelID to open the chat.
 type PushActivity struct {
 	ChannelID *string // nil is the lounge
 	// ExcludeHuman is the only human sender since the last alert. It is empty for

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -104,6 +105,65 @@ func TestAlertTargetsFollowMembershipMuteCapabilityAndLease(t *testing.T) {
 	}
 	expect("removed member", group, "")
 	may(group, "", "c", false)
+}
+
+func TestAlertPreviewQuotesTheNewestUnreadMessageOfSomeoneElse(t *testing.T) {
+	db, conversations := managementDB(t)
+	ctx := context.Background()
+	devices := NewDeviceRepository(db)
+	name := "Nap club"
+	group := managementCreate(t, conversations, "a", &name, PrincipalRef{"human", "b"}, PrincipalRef{"bot", schemaBot}).ChannelID
+	username := func(query, id string) (name string) {
+		t.Helper()
+		if err := db.QueryRow(query, id).Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	b := username(`SELECT username FROM users WHERE authelia_sub=$1`, "b")
+	bot := username(`SELECT username FROM bot_principals WHERE id=$1`, schemaBot)
+	say := func(column, sender string, channel *string, text string) (id string) {
+		t.Helper()
+		if err := db.QueryRow(`INSERT INTO messages(`+column+`,channel_id,text_content,created_at) VALUES($1,$2,$3,clock_timestamp()) RETURNING id`, sender, channel, text).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	none := AlertPreview{}
+	expect := func(what string, channel *string, exclude, sub string, want AlertPreview) {
+		t.Helper()
+		got, ok, err := devices.AlertPreview(ctx, channel, exclude, sub)
+		if err != nil || got != want || ok != (want != none) {
+			t.Fatalf("%s: got %+v ok=%v err=%v want %+v", what, got, ok, err, want)
+		}
+		if may, err := devices.MayAlert(ctx, channel, exclude, sub); err != nil || may != ok {
+			t.Fatalf("%s: MayAlert=%v err=%v disagrees", what, may, err)
+		}
+	}
+	expect("nothing written", group, "", "a", none)
+	say("sender_id", "b", nil, "in the lounge")
+	say("sender_id", "b", group, "first")
+	last := say("sender_id", "b", group, "second")
+	say("sender_id", "a", group, "my own")
+	expect("newest from someone else", group, "", "a", AlertPreview{b, name, "second"})
+	expect("the other way round", group, "", "b", AlertPreview{username(`SELECT username FROM users WHERE authelia_sub=$1`, "a"), name, "my own"})
+	expect("lounge has no name", nil, "b", "a", AlertPreview{b, "", "in the lounge"})
+	expect("excluded sender", group, "a", "a", none)
+	expect("not a member", group, "", "outsider", none)
+	if err := conversations.MarkRead(ctx, "a", group, last); err != nil {
+		t.Fatal(err)
+	}
+	expect("read", group, "", "a", none)
+	say("bot_principal_id", schemaBot, group, strings.Repeat("é", previewSource+1))
+	expect("bot, long text", group, "", "a", AlertPreview{bot, name, strings.Repeat("é", previewSource)})
+	if err := conversations.SetMute(ctx, "a", group, true); err != nil {
+		t.Fatal(err)
+	}
+	expect("muted", group, "", "a", none)
+	if err := conversations.ChangeMember(ctx, "a", *group, PrincipalRef{"human", "b"}, false); err != nil {
+		t.Fatal(err)
+	}
+	expect("removed", group, "", "b", none)
 }
 
 func TestAlertTargetsPageBeyondOneBatch(t *testing.T) {
