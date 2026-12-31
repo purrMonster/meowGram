@@ -78,6 +78,7 @@ class MediaViewerScreen extends StatelessWidget {
                             message: message,
                             media: media,
                             fit: BoxFit.contain,
+                            upToOriginal: true,
                           ),
                         ),
                       ),

@@ -57,7 +57,7 @@ class FakeMeowGram {
   int testAlertStatus = 204;
   int testAlerts = 0;
 
-  /// Stored files by media id, and what they were sent with.
+  /// Stored files by media id. One form of a file can differ: 'id/original'.
   final Map<String, List<int>> files = {};
   final Map<String, Map<String, dynamic>> _byUploadKey = {};
 
@@ -223,7 +223,7 @@ class FakeMeowGram {
       final [_, _, id, form] = r.url.pathSegments;
       final channel = messages
           .firstWhere((m) => (m['media'] as Map?)?['id'] == id)['channel_id'];
-      final file = files[id];
+      final file = files['$id/$form'] ?? files[id];
       if (!readable.containsKey(channel)) return _json({}, 404);
       if (file == null) return _json({}, 410);
       calls.last = 'GET $form';

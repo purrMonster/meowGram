@@ -27,6 +27,20 @@ accepted.
 every request that the person can currently read the message. Everyone else gets
 the same 404 as for an id that does not exist. Bots get 401.
 
+The app sends the chosen file byte for byte, and Immich keeps it that way. What people
+see depends on the form:
+
+- **Chat:** the thumbnail, then the preview, scaled to cover the square tile at the
+  screen's own resolution.
+- **Full screen:** the preview (Immich's default is 1440 pixels on the short side, JPEG
+  quality 80), then the original, at most 4096 pixels on the long side so phones can
+  draw it. If the original can't be loaded or read, the preview stays. Opening a photo
+  therefore downloads all of it.
+- **Download:** the original.
+
+An iPhone may convert a photo to JPEG, or make it smaller, before the web app gets it.
+That is set under Options in the photo picker; a web page can't change it.
+
 ## Immich
 
 Calls used are the same in the Immich SDK 3.3.3, 3.4.1 and 4.0.1. The account is a
